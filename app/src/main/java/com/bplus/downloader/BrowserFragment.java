@@ -190,8 +190,10 @@ public class BrowserFragment extends Fragment {
     private void sniffVideos() {
         String js = "(function(){try{var out=[];var vs=document.getElementsByTagName('video');" +
                 "for(var i=0;i<vs.length;i++){var v=vs[i];var s=v.currentSrc||v.src||'';" +
-                "if(!s){var ss=v.getElementsByTagName('source');if(ss.length&&ss[0].src)s=ss[0].src;}" +
-                "if(s&&s.indexOf('http')===0)out.push(s);}return JSON.stringify(out);}catch(e){return '[]';}})()";
+                "if(s&&s.indexOf('http')===0)out.push(s);" +
+                "var ss=v.getElementsByTagName('source');" +
+                "for(var j=0;j<ss.length;j++){var u=ss[j].src;if(u&&u.indexOf('http')===0)out.push(u);}" +
+                "}return JSON.stringify(out);}catch(e){return '[]';}})()";
         web.evaluateJavascript(js, result -> {
             if (result == null) return;
             try {
@@ -215,9 +217,14 @@ public class BrowserFragment extends Fragment {
                 badge.setVisibility(View.VISIBLE);
                 banner.setText(getString(R.string.ads_blocked_count, blockedCount));
                 banner.setVisibility(View.VISIBLE);
+                // transient overlay: never cover the page for more than a moment
+                ui.removeCallbacks(hideBanner);
+                ui.postDelayed(hideBanner, 3000);
             }
         });
     }
+
+    private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
 
     // ---------------------------------------------------------- quality sheet
 
