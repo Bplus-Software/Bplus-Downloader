@@ -50,6 +50,7 @@ public class BrowserFragment extends Fragment {
     private final List<Tab> tabs = new ArrayList<>();
     private int active = -1;
 
+    private androidx.swiperefreshlayout.widget.SwipeRefreshLayout swipe;
     private FrameLayout webContainer;
     private FrameLayout tabsOverlay;
     private EditText address;
@@ -70,6 +71,20 @@ public class BrowserFragment extends Fragment {
     public View onCreateView(LayoutInflater inf, ViewGroup c, Bundle b) {
         View v = inf.inflate(R.layout.fragment_browser, c, false);
         webContainer = v.findViewById(R.id.webContainer);
+        swipe = v.findViewById(R.id.swipeRefresh);
+        swipe.setColorSchemeColors(0xFF2F7DFF);
+        swipe.setProgressBackgroundColorSchemeColor(0xFF1A1D24);
+        // refresh only when the active tab's page is scrolled to the very top
+        swipe.setOnChildScrollUpCallback((parent, child) -> {
+            WebView w = web();
+            return w == null || w.getScrollY() > 0;
+        });
+        swipe.setOnRefreshListener(() -> {
+            WebView w = web();
+            if (w != null) w.reload();
+            else swipe.setRefreshing(false);
+            ui.postDelayed(() -> swipe.setRefreshing(false), 8000); // safety stop
+        });
         tabsOverlay = v.findViewById(R.id.tabsOverlay);
         address = v.findViewById(R.id.addressBar);
         badge = v.findViewById(R.id.shieldBadge);
@@ -553,6 +568,7 @@ public class BrowserFragment extends Fragment {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            ui.post(() -> swipe.setRefreshing(false));
             // record history
             if (Prefs.saveHistory() && url != null && url.startsWith("http")
                     && getActivity() != null) {
