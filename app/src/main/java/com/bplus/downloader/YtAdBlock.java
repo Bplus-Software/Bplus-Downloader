@@ -83,35 +83,57 @@ public class YtAdBlock {
         return js;
     }
 
+    /** Pure: rename YouTube's ad fields in JSON/HTML text so the player ignores them. */
+    static String stripAdKeys(String text) {
+        return text.replaceAll(
+                "\\\"(adPlacements|adSlots|playerAds|adBreakHeartbeatParams|adBreakParams)\\\"",
+                "\\\"no_ads\\\"");
+    }
+
     /**
      * Fetch the main-frame HTML with the page's own cookies/headers and return
-     * it with the blocker injected. Runs on a background thread (WebView calls
-     * shouldInterceptRequest off the main thread).
+     * it with the blocker injected and ad fields stripped. Follows redirects
+     * itself (a locale/consent redirect must not skip the injection). Runs on a
+     * background thread (WebView calls shouldInterceptRequest off the main thread).
      */
     public static WebResourceResponse fetchAndInject(WebResourceRequest req, Context ctx) {
         HttpURLConnection c = null;
         try {
             loadAssets(ctx);
-            c = (HttpURLConnection) new URL(req.getUrl().toString()).openConnection();
-            c.setRequestMethod("GET");
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(20000);
-            c.setInstanceFollowRedirects(false); // let the WebView follow redirects itself
             Map<String, String> headers = req.getRequestHeaders();
-            if (headers != null) {
-                for (Map.Entry<String, String> h : headers.entrySet()) {
-                    if (h.getKey() == null) continue;
-                    String k = h.getKey().toLowerCase(Locale.US);
-                    if (k.equals("accept-encoding") || k.equals("connection")
-                            || k.equals("host") || k.equals("content-length")) continue;
-                    c.setRequestProperty(h.getKey(), h.getValue());
-                }
-            }
-            // uncompressed so the HTML can be edited
-            c.setRequestProperty("Accept-Encoding", "identity");
+            String url = req.getUrl().toString();
 
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 300) return null; // redirect/error: let WebView handle it
+            int code = -1;
+            for (int hops = 0; hops < 5; hops++) {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setRequestMethod("GET");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                c.setInstanceFollowRedirects(false);
+                if (headers != null) {
+                    for (Map.Entry<String, String> h : headers.entrySet()) {
+                        if (h.getKey() == null) continue;
+                        String k = h.getKey().toLowerCase(Locale.US);
+                        if (k.equals("accept-encoding") || k.equals("connection")
+                                || k.equals("host") || k.equals("content-length")) continue;
+                        c.setRequestProperty(h.getKey(), h.getValue());
+                    }
+                }
+                // uncompressed so the HTML can be edited
+                c.setRequestProperty("Accept-Encoding", "identity");
+
+                code = c.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = c.getHeaderField("Location");
+                    c.disconnect();
+                    c = null;
+                    if (loc == null) return null;
+                    url = new URL(new URL(url), loc).toString();
+                    continue; // follow with the same headers
+                }
+                break;
+            }
+            if (c == null || code < 200 || code >= 300) return null;
             String type = c.getContentType();
             if (type == null || !type.toLowerCase(Locale.US).contains("text/html")) return null;
 
@@ -121,6 +143,7 @@ public class YtAdBlock {
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             String html = out.toString("UTF-8");
+            html = stripAdKeys(html);
             String injected = injectIntoHtml(html, snippet(ctx));
             byte[] bytes = injected.getBytes(StandardCharsets.UTF_8);
             WebResourceResponse resp = new WebResourceResponse("text/html", "utf-8",
