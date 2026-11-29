@@ -441,6 +441,7 @@ public class BrowserFragment extends Fragment {
                 .setPositiveButton(paused ? R.string.resume_blocking : R.string.pause_blocking,
                         (d, w) -> {
                             Prefs.setAdblockDisabledFor(t.host, !paused);
+                            clearSiteState(t);
                             Toast.makeText(getActivity(),
                                     paused ? R.string.adblock_on_site : R.string.adblock_off_site,
                                     Toast.LENGTH_SHORT).show();
@@ -448,6 +449,37 @@ public class BrowserFragment extends Fragment {
                         })
                 .setNegativeButton(R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Give the site a clean slate after a pause/resume: state it saved while the
+     * blocker was on (cookies, local/session storage, cache) can keep a detection
+     * flag alive. Only this site's cookies and storage are cleared.
+     */
+    private void clearSiteState(Tab t) {
+        try {
+            String host = t.host;
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            String[] bases = {"https://" + host + "/", "http://" + host + "/"};
+            for (String base : bases) {
+                String all = cm.getCookie(base);
+                if (all == null) continue;
+                for (String pair : all.split(";")) {
+                    String name = pair.trim();
+                    int eq = name.indexOf('=');
+                    if (eq > 0) name = name.substring(0, eq);
+                    if (name.isEmpty()) continue;
+                    String dead = name + "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/";
+                    cm.setCookie(base, dead);
+                    cm.setCookie(base, dead + "; Domain=" + host);
+                    cm.setCookie(base, dead + "; Domain=." + host);
+                }
+            }
+            cm.flush();
+            t.web.evaluateJavascript("try{localStorage.clear();sessionStorage.clear();}catch(e){}", null);
+            t.web.clearCache(true);
+        } catch (Exception ignored) {
+        }
     }
 
     // ---------------------------------------------------------- web client
@@ -465,7 +497,9 @@ public class BrowserFragment extends Fragment {
             if (isMediaUrl(url)) addCandidate(tab, url);
             // YouTube blocking is cosmetic-only (fail-safe): no main-frame HTML
             // interception or response rewriting, so playback paths are untouched.
-            if (AdBlocker.isBlocked(url)) {
+            // paused site: nothing is intercepted for this page, including
+            // third-party requests the page makes (its own detection probes)
+            if (!Prefs.adblockDisabledFor(tab.host) && AdBlocker.isBlocked(url)) {
                 tab.blockedCount++;
                 updateBadge(tab);
                 return AdBlocker.emptyResponse();
