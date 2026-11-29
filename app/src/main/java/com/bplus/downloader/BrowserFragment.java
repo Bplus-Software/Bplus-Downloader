@@ -489,6 +489,7 @@ public class BrowserFragment extends Fragment {
             tab.host = safeHost(url);
             tab.pendingUrl = null;
             saveSession();
+            injectYt(view);
             if (isActive()) {
                 ui.post(() -> {
                     address.setText(url);
@@ -498,6 +499,11 @@ public class BrowserFragment extends Fragment {
                     refreshStar();
                 });
             }
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            injectYt(view);
         }
 
         @Override
@@ -519,6 +525,19 @@ public class BrowserFragment extends Fragment {
                 updateBadge(tab);
                 ui.post(() -> refreshStar());
             }
+        }
+    }
+
+    /** Idempotent: the script guards itself with a window flag. Runs as early as WebView allows. */
+    private void injectYt(WebView view) {
+        try {
+            String u = view.getUrl();
+            String h = u == null ? "" : safeHost(u);
+            if (Prefs.adBlock() && Prefs.ytBlock() && YtAdBlock.isYouTubeHost(h)
+                    && !Prefs.adblockDisabledFor(h)) {
+                view.evaluateJavascript(YtAdBlock.script(view.getContext()), null);
+            }
+        } catch (Exception ignored) {
         }
     }
 

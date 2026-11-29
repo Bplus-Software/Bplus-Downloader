@@ -1,12 +1,99 @@
-/* B+ Downloader: YouTube cosmetic content blocking (fail-safe mode).
- * Only hides elements the site itself marks as ads and presses the Skip
- * button the player itself shows. No request rewriting, no page-config
- * changes: playback code paths are never touched. */
+/* B+ Downloader: YouTube content blocking.
+ * Two legitimate layers: (1) a property trap on the page's own initial player
+ * config that strips ad fields from the parsed object (validated, try/catch),
+ * and (2) cosmetic hiding of elements the site itself marks as ads, plus
+ * pressing the Skip button the player itself shows.
+ * Safety: no request interception, no response rewriting, no HTML rewriting.
+ * A watchdog disables the trap for 24h and reloads once if the player fails
+ * to start, so playback can never be permanently broken by this script. */
 (function () {
     'use strict';
     if (window.__bplusYt) return;
     window.__bplusYt = true;
 
+    var TRAP_KEY = 'bplusTrapOffUntil';
+    var DAY = 24 * 60 * 60 * 1000;
+
+    function trapOff() {
+        try {
+            var until = parseInt(localStorage.getItem(TRAP_KEY) || '0', 10);
+            return until > Date.now();
+        } catch (e) { return false; }
+    }
+
+    function killAndReload() {
+        try { localStorage.setItem(TRAP_KEY, String(Date.now() + DAY)); } catch (e) {}
+        try { location.reload(); } catch (e) {}
+    }
+
+    var AD_FIELDS = ['adPlacements', 'adSlots', 'playerAds',
+        'adBreakHeartbeatParams', 'adBreakParams'];
+
+    function removeAdFields(o) {
+        for (var i = 0; i < AD_FIELDS.length; i++) {
+            if (o[AD_FIELDS[i]] !== undefined) {
+                try { delete o[AD_FIELDS[i]]; } catch (e) {}
+            }
+        }
+    }
+
+    function cleanPlayerConfig(o) {
+        if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
+        try {
+            removeAdFields(o);
+            if (o.playerResponse && typeof o.playerResponse === 'object'
+                    && !Array.isArray(o.playerResponse)) {
+                removeAdFields(o.playerResponse);
+            }
+        } catch (e) {}
+        return o;
+    }
+
+    // Layer 1: trap the initial player config. Persists across YouTube's SPA
+    // navigations, so every video opened after this script runs gets cleaned
+    // the instant the site assigns the config - before the player reads it.
+    var trapOn = !trapOff();
+    if (trapOn) {
+        try {
+            var val = window.ytInitialPlayerResponse;
+            Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                configurable: true,
+                enumerable: true,
+                get: function () { return val; },
+                set: function (v) {
+                    try { val = cleanPlayerConfig(v); } catch (e) { val = v; }
+                }
+            });
+        } catch (e) {}
+    }
+
+    // Watchdog: if the player fails to start with the trap on, disable the
+    // trap for a day and reload once. Only reacts to a real error overlay or
+    // a watch page with no video element at all - never to a paused video.
+    if (trapOn) {
+        var checks = 0;
+        var dog = setInterval(function () {
+            checks++;
+            if (checks > 12) { clearInterval(dog); return; }
+            try {
+                var err = document.querySelector('.ytp-error,'
+                        + ' .ytp-player-error-message, ytm-player-error-message,'
+                        + ' ytm-watch-error-message, [id*="player-error"]');
+                if (err && err.offsetParent !== null) {
+                    clearInterval(dog);
+                    killAndReload();
+                    return;
+                }
+                var isWatch = /\/(watch|shorts)(\/|$|\?)/.test(location.pathname + location.search);
+                if (isWatch && checks >= 10 && !document.querySelector('video')) {
+                    clearInterval(dog);
+                    killAndReload();
+                }
+            } catch (e) {}
+        }, 1000);
+    }
+
+    // Layer 2: cosmetic hiding (player-safe).
     var AD_SEL = [
         '.ytp-ad-module', '.ytp-ad-overlay-container', '.ytp-ad-text-overlay',
         'ytm-promoted-sparkles-web-renderer', 'ytm-display-ad-renderer',
@@ -18,7 +105,6 @@
         'ytd-banner-promo-renderer', 'masthead-ad', '#player-ads', '.ytd-ad-slot-renderer'
     ];
 
-    // Feed card containers the badge sweep may climb to
     var CARD_SEL = 'ytm-video-with-context-renderer, ytm-item-section-renderer,'
             + ' ytm-rich-item-renderer, ytm-promoted-video-renderer,'
             + ' ytd-rich-item-renderer, ytd-video-renderer';
@@ -26,7 +112,6 @@
     var BADGE_SEL = '.badge-style-type-ad, ytd-ad-badge-renderer, ytm-ad-badge-renderer,'
             + ' [aria-label*="Sponsored"], [aria-label*=" sponsored"]';
 
-    // Never hide anything that is or contains the video player
     function isPlayer(el) {
         if (!el || !el.querySelector) return false;
         if (el.querySelector('video')) return true;
@@ -42,8 +127,6 @@
                 if (!isPlayer(els[i])) els[i].style.display = 'none';
             }
         } catch (e) {}
-        // hide feed cards the site itself flags with a Sponsored/Ad badge;
-        // climb at most 3 levels and never touch the player
         try {
             var badges = document.querySelectorAll(BADGE_SEL);
             for (var j = 0; j < badges.length; j++) {
@@ -64,7 +147,6 @@
     }
 
     function clickSkip() {
-        // press only the skip button the player itself renders
         try {
             var b = document.querySelector('.ytp-ad-skip-button, .ytp-skip-ad-button,'
                     + ' .ytp-ad-skip-button-modern, button.ytp-ad-survey-interstitial-action-button');
@@ -73,6 +155,10 @@
     }
 
     function sweep() {
+        if (trapOn) {
+            // repeated cleanup catches configs assigned before the trap landed
+            try { cleanPlayerConfig(window.ytInitialPlayerResponse); } catch (e) {}
+        }
         hideAdUi();
         clickSkip();
     }
