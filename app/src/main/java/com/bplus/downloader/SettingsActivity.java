@@ -12,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.EditText;
 import android.widget.Toast;
 
 public class SettingsActivity extends Activity {
@@ -88,6 +89,55 @@ public class SettingsActivity extends Activity {
         valueRow(R.string.set_paused_sites, String.valueOf(Prefs.pausedSites().size()), v -> showPausedSites());
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
         toggleRow(R.string.set_restore_tabs, Prefs.restoreTabs(), Prefs::restoreTabs);
+
+        section(getString(R.string.sec_home));
+        String[] hm = {getString(R.string.home_google), getString(R.string.home_custom), getString(R.string.home_blank)};
+        String[] hv = {"google", "custom", "blank"};
+        int curHome = 0;
+        for (int i = 0; i < hv.length; i++) if (hv[i].equals(Prefs.homeMode())) curHome = i;
+        choiceRow(R.string.set_home_page, hm[curHome], hm, i -> { Prefs.homeMode(hv[i]); build(); });
+        valueRow(R.string.set_home_address, Prefs.homeUrl().isEmpty() ? "-" : Prefs.homeUrl(), v -> {
+            final EditText et = new EditText(this);
+            et.setText(Prefs.homeUrl());
+            et.setSingleLine(true);
+            et.setHint("https://");
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.set_home_address)
+                    .setView(et)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        String n = Prefs.normalizeHome(et.getText().toString());
+                        if (n == null) {
+                            Prefs.homeMode("google");
+                            Toast.makeText(this, R.string.home_bad_address, Toast.LENGTH_LONG).show();
+                        } else {
+                            Prefs.homeUrl(n);
+                            Prefs.homeMode("custom");
+                        }
+                        build();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        });
+        valueRow(R.string.home_use_current, "", v -> {
+            String curUrl = null;
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(Prefs.sessionTabs());
+                if (arr.length() > 0)
+                    curUrl = arr.optString(Math.max(0, Math.min(Prefs.sessionActive(), arr.length() - 1)), "");
+            } catch (Exception ignored) {
+            }
+            String n = Prefs.normalizeHome(curUrl);
+            if (n == null) {
+                Toast.makeText(this, R.string.home_bad_address, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Prefs.homeUrl(n);
+            Prefs.homeMode("custom");
+            Toast.makeText(this, R.string.home_saved, Toast.LENGTH_SHORT).show();
+            build();
+        });
+        toggleRow(R.string.set_new_tab_home, Prefs.newTabHome(), Prefs::newTabHome);
+        toggleRow(R.string.set_start_home, Prefs.startHome(), Prefs::startHome);
 
         section(getString(R.string.sec_general));
         String[] langs = {getString(R.string.lang_system), "العربية", "English"};

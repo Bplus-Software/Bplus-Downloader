@@ -49,6 +49,32 @@ public class Prefs {
     public static boolean restoreTabs() { return p.getBoolean("restore_tabs", true); }
     public static void restoreTabs(boolean v) { p.edit().putBoolean("restore_tabs", v).apply(); }
 
+    /** "google", "custom" or "blank" */
+    public static String homeMode() { return p.getString("home_mode", "google"); }
+    public static void homeMode(String v) { p.edit().putString("home_mode", v).apply(); }
+    public static String homeUrl() { return p.getString("home_url", ""); }
+    public static void homeUrl(String v) { p.edit().putString("home_url", v).apply(); }
+    public static boolean newTabHome() { return p.getBoolean("new_tab_home", true); }
+    public static void newTabHome(boolean v) { p.edit().putBoolean("new_tab_home", v).apply(); }
+    public static boolean startHome() { return p.getBoolean("start_home", false); }
+    public static void startHome(boolean v) { p.edit().putBoolean("start_home", v).apply(); }
+
+    /** Adds https:// when missing; null when the text is not a usable address. */
+    public static String normalizeHome(String in) {
+        if (in == null) return null;
+        String u = in.trim();
+        if (u.isEmpty() || u.contains(" ")) return null;
+        String l = u.toLowerCase(java.util.Locale.US);
+        if (!l.startsWith("http://") && !l.startsWith("https://")) u = "https://" + u;
+        try {
+            String h = new java.net.URI(u).getHost();
+            if (h == null || h.isEmpty() || !(h.contains(".") || h.equals("localhost"))) return null;
+        } catch (Exception e) {
+            return null;
+        }
+        return u;
+    }
+
     /** Saved browser session: JSON array of tab URLs. */
     public static String sessionTabs() { return p.getString("session_tabs", "[]"); }
     public static void sessionTabs(String json) { p.edit().putString("session_tabs", json).apply(); }

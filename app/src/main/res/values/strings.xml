@@ -105,4 +105,18 @@
     <string name="sec_pdf">PDF</string>
     <string name="sec_other">Other files</string>
     <string name="file_not_supported">Only normal web links can be downloaded</string>
+    <string name="sec_home">Home page</string>
+    <string name="set_home_page">Home page</string>
+    <string name="home_google">Google (default)</string>
+    <string name="home_custom">Address I type</string>
+    <string name="home_blank">Blank page</string>
+    <string name="set_home_address">Home page address</string>
+    <string name="home_use_current">Use current page</string>
+    <string name="set_new_tab_home">New tab opens home page</string>
+    <string name="set_start_home">Open home page at app start</string>
+    <string name="home_set_current">Make current page the home page</string>
+    <string name="home_open_settings">Home page settings</string>
+    <string name="home_bad_address">Not a valid web address, using Google</string>
+    <string name="home_saved">Home page saved</string>
+    <string name="save">Save</string>
 </resources>

@@ -61,7 +61,51 @@ public class BrowserFragment extends Fragment {
     private ImageButton starBtn;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private static final String HOME = "https://www.google.com";
+    private static final String GOOGLE = "https://www.google.com";
+
+    /** Home page address; about:blank when the user chose a blank page. */
+    private String homeTarget() {
+        String mode = Prefs.homeMode();
+        if ("blank".equals(mode)) return "about:blank";
+        if ("custom".equals(mode)) {
+            String u = Prefs.normalizeHome(Prefs.homeUrl());
+            if (u != null) return u;
+        }
+        return GOOGLE;
+    }
+
+    private String newTabUrl() {
+        return Prefs.newTabHome() ? homeTarget() : "about:blank";
+    }
+
+    private void goHome() {
+        Tab t = tab();
+        if (t == null || t.web == null) { openTab(homeTarget()); return; }
+        t.web.loadUrl(homeTarget());
+    }
+
+    private void homeMenu() {
+        if (getActivity() == null) return;
+        String[] items = {getString(R.string.home_set_current), getString(R.string.home_open_settings)};
+        new AlertDialog.Builder(getActivity())
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        WebView w = web();
+                        String u = w == null ? null : w.getUrl();
+                        String n = Prefs.normalizeHome(u);
+                        if (n == null || u.startsWith("about:")) {
+                            Toast.makeText(getActivity(), R.string.home_bad_address, Toast.LENGTH_SHORT).show();
+                        } else {
+                            Prefs.homeUrl(n);
+                            Prefs.homeMode("custom");
+                            Toast.makeText(getActivity(), R.string.home_saved, Toast.LENGTH_SHORT).show();
+                        }
+                    } else {
+                        startActivity(new Intent(getActivity(), SettingsActivity.class));
+                    }
+                })
+                .show();
+    }
 
     private static final String[] MEDIA_EXT = {
             ".mp4", ".webm", ".mkv", ".mov", ".m4v", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".m3u8"
@@ -94,6 +138,9 @@ public class BrowserFragment extends Fragment {
         starBtn = v.findViewById(R.id.btnStar);
 
         v.findViewById(R.id.btnBack).setOnClickListener(x -> goBack());
+        View homeBtn = v.findViewById(R.id.btnHome);
+        homeBtn.setOnClickListener(x -> goHome());
+        homeBtn.setOnLongClickListener(x -> { homeMenu(); return true; });
         v.findViewById(R.id.btnShield).setOnClickListener(x -> toggleAdBlockForSite());
         v.findViewById(R.id.btnTabs).setOnClickListener(x -> showTabsOverlay());
         starBtn.setOnClickListener(x -> toggleBookmark());
@@ -114,7 +161,7 @@ public class BrowserFragment extends Fragment {
     // ---------------------------------------------------------- session restore
 
     private void restoreOrOpenHome() {
-        if (Prefs.restoreTabs()) {
+        if (Prefs.restoreTabs() && !Prefs.startHome()) {
             try {
                 org.json.JSONArray arr = new org.json.JSONArray(Prefs.sessionTabs());
                 int act = Prefs.sessionActive();
@@ -134,7 +181,7 @@ public class BrowserFragment extends Fragment {
             } catch (Exception ignored) {
             }
         }
-        openTab(HOME);
+        openTab(Prefs.startHome() ? homeTarget() : newTabUrl());
     }
 
     private void openTabLazy(String url, boolean loadNow) {
@@ -223,7 +270,7 @@ public class BrowserFragment extends Fragment {
         t.web.destroy();
         if (tabs.isEmpty()) {
             active = -1;
-            openTab(HOME);
+            openTab(newTabUrl());
             return;
         }
         if (active >= tabs.size()) active = tabs.size() - 1;
@@ -424,7 +471,7 @@ public class BrowserFragment extends Fragment {
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setGravity(Gravity.CENTER);
         card.addView(label);
-        card.setOnClickListener(x -> openTab(HOME));
+        card.setOnClickListener(x -> openTab(newTabUrl()));
         return card;
     }
 

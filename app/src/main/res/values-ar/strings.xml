@@ -105,4 +105,18 @@
     <string name="sec_pdf">PDF</string>
     <string name="sec_other">ملفات أخرى</string>
     <string name="file_not_supported">بنحمل بس الروابط العادية</string>
+    <string name="sec_home">الصفحة الرئيسية</string>
+    <string name="set_home_page">الصفحة الرئيسية</string>
+    <string name="home_google">جوجل (الافتراضي)</string>
+    <string name="home_custom">عنوان أكتبه</string>
+    <string name="home_blank">صفحة فاضية</string>
+    <string name="set_home_address">عنوان الصفحة الرئيسية</string>
+    <string name="home_use_current">استخدم الصفحة الحالية</string>
+    <string name="set_new_tab_home">التبويب الجديد يفتح الصفحة الرئيسية</string>
+    <string name="set_start_home">فتح الرئيسية عند تشغيل التطبيق</string>
+    <string name="home_set_current">اجعل الصفحة الحالية رئيسية</string>
+    <string name="home_open_settings">إعدادات الصفحة الرئيسية</string>
+    <string name="home_bad_address">العنوان مش صالح، هستخدم جوجل</string>
+    <string name="home_saved">اتحفظت الصفحة الرئيسية</string>
+    <string name="save">حفظ</string>
 </resources>
