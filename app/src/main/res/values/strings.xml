@@ -119,4 +119,20 @@
     <string name="home_bad_address">Not a valid web address, using Google</string>
     <string name="home_saved">Home page saved</string>
     <string name="save">Save</string>
+    <string name="about_title">About</string>
+    <string name="about_version">Version</string>
+    <string name="about_developer">Developed by</string>
+    <string name="about_dev_name">Basem Helmy (Abu Omar)</string>
+    <string name="about_prayer">Please pray for mercy and forgiveness for my late father (Helmi Saadoun).</string>
+    <string name="about_programs">My apps</string>
+    <string name="about_contact">Contact</string>
+    <string name="btn_mail">Email</string>
+    <string name="btn_facebook">Facebook</string>
+    <string name="btn_youtube">YouTube</string>
+    <string name="about_no_app">No app can open this link</string>
+    <string name="about_this_app">This app</string>
+    <string name="about_d_player">Media player for Windows and Android</string>
+    <string name="about_d_share">Share files without internet</string>
+    <string name="about_d_tweaks">Windows cleanup and tuning</string>
+    <string name="about_d_cad">AutoCAD and Civil 3D tools</string>
 </resources>

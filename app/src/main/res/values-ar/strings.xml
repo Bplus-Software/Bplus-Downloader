@@ -119,4 +119,20 @@
     <string name="home_bad_address">العنوان مش صالح، هستخدم جوجل</string>
     <string name="home_saved">اتحفظت الصفحة الرئيسية</string>
     <string name="save">حفظ</string>
+    <string name="about_title">حول</string>
+    <string name="about_version">الإصدار</string>
+    <string name="about_developer">تطوير</string>
+    <string name="about_dev_name">باسم حلمي (أبو عمر)</string>
+    <string name="about_prayer">الرجاء الدعاء لوالدي (حلمي سعدون) بالرحمة والمغفرة.</string>
+    <string name="about_programs">برامجي</string>
+    <string name="about_contact">تواصل</string>
+    <string name="btn_mail">البريد</string>
+    <string name="btn_facebook">فيسبوك</string>
+    <string name="btn_youtube">يوتيوب</string>
+    <string name="about_no_app">مفيش تطبيق يفتح الرابط ده</string>
+    <string name="about_this_app">هذا البرنامج</string>
+    <string name="about_d_player">مشغل وسائط للويندوز والأندرويد</string>
+    <string name="about_d_share">مشاركة الملفات بدون إنترنت</string>
+    <string name="about_d_tweaks">تنظيف وتحسين ويندوز</string>
+    <string name="about_d_cad">أدوات أوتوكاد وCivil 3D</string>
 </resources>

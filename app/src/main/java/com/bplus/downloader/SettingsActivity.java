@@ -152,6 +152,7 @@ public class SettingsActivity extends Activity {
             Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
             UpdateChecker.checkNow(this);
         });
+        valueRow(R.string.about_title, "", v -> startActivity(new android.content.Intent(this, AboutActivity.class)));
     }
 
     private void showPausedSites() {
