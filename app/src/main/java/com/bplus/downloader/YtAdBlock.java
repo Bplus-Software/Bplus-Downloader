@@ -115,7 +115,8 @@ public class YtAdBlock {
                         if (h.getKey() == null) continue;
                         String k = h.getKey().toLowerCase(Locale.US);
                         if (k.equals("accept-encoding") || k.equals("connection")
-                                || k.equals("host") || k.equals("content-length")) continue;
+                                || k.equals("host") || k.equals("content-length")
+                                || k.equals("if-none-match") || k.equals("if-modified-since")) continue;
                         c.setRequestProperty(h.getKey(), h.getValue());
                     }
                 }
@@ -136,6 +137,9 @@ public class YtAdBlock {
             if (c == null || code < 200 || code >= 300) return null;
             String type = c.getContentType();
             if (type == null || !type.toLowerCase(Locale.US).contains("text/html")) return null;
+            // only edit text we can actually decode; never serve garbled bytes
+            String enc = c.getContentEncoding();
+            if (enc != null && !enc.equalsIgnoreCase("identity")) return null;
 
             InputStream in = c.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream(65536);

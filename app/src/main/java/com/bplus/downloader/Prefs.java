@@ -46,6 +46,15 @@ public class Prefs {
     public static boolean ytBlock() { return p.getBoolean("yt_block", true); }
     public static void ytBlock(boolean v) { p.edit().putBoolean("yt_block", v).apply(); }
 
+    public static boolean restoreTabs() { return p.getBoolean("restore_tabs", true); }
+    public static void restoreTabs(boolean v) { p.edit().putBoolean("restore_tabs", v).apply(); }
+
+    /** Saved browser session: JSON array of tab URLs. */
+    public static String sessionTabs() { return p.getString("session_tabs", "[]"); }
+    public static void sessionTabs(String json) { p.edit().putString("session_tabs", json).apply(); }
+    public static int sessionActive() { return p.getInt("session_active", 0); }
+    public static void sessionActive(int v) { p.edit().putInt("session_active", v).apply(); }
+
     public static boolean adblockDisabledFor(String host) {
         return p.getBoolean("adblock_off_" + host, false);
     }

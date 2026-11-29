@@ -64,6 +64,7 @@
     <string name="bookmark_removed">تمت الإزالة من المفضلة</string>
     <string name="set_save_history">حفظ سجل التصفح</string>
     <string name="set_yt_block">حظر أقوى لإعلانات يوتيوب</string>
+    <string name="set_restore_tabs">استرجاع التابات المفتوحة عند التشغيل</string>
     <string name="long_press_delete">اضغط مطولًا للحذف</string>
     <string name="search_hint">بحث</string>
 </resources>

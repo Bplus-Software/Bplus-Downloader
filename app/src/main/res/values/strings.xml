@@ -64,6 +64,7 @@
     <string name="bookmark_removed">Removed from bookmarks</string>
     <string name="set_save_history">Save browsing history</string>
     <string name="set_yt_block">Strengthen YouTube ad blocking</string>
+    <string name="set_restore_tabs">Restore open tabs on start</string>
     <string name="long_press_delete">Long-press to delete</string>
     <string name="search_hint">Search</string>
 </resources>

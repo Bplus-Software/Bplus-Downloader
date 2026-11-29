@@ -86,6 +86,7 @@ public class SettingsActivity extends Activity {
         toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
+        toggleRow(R.string.set_restore_tabs, Prefs.restoreTabs(), Prefs::restoreTabs);
 
         section(getString(R.string.sec_general));
         String[] langs = {getString(R.string.lang_system), "العربية", "English"};

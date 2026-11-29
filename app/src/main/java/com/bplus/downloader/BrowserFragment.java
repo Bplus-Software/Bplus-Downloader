@@ -40,6 +40,7 @@ public class BrowserFragment extends Fragment {
     /** One browser tab: its own WebView and per-page state. */
     private static class Tab {
         WebView web;
+        String pendingUrl;      // restored tab not loaded yet
         final LinkedHashSet<String> media = new LinkedHashSet<>();
         int blockedCount = 0;
         boolean bannerShown = false;
@@ -91,8 +92,57 @@ public class BrowserFragment extends Fragment {
             return false;
         });
 
-        if (tabs.isEmpty()) openTab(HOME);
+        if (tabs.isEmpty()) restoreOrOpenHome();
         return v;
+    }
+
+    // ---------------------------------------------------------- session restore
+
+    private void restoreOrOpenHome() {
+        if (Prefs.restoreTabs()) {
+            try {
+                org.json.JSONArray arr = new org.json.JSONArray(Prefs.sessionTabs());
+                int act = Prefs.sessionActive();
+                if (arr.length() > 0) {
+                    int want = Math.max(0, Math.min(act, arr.length() - 1));
+                    for (int i = 0; i < arr.length(); i++) {
+                        String url = arr.optString(i, "");
+                        if (url.isEmpty()) continue;
+                        // only the saved-active tab loads now; the rest load on first switch
+                        openTabLazy(url, i == want);
+                    }
+                    if (!tabs.isEmpty()) {
+                        switchTab(Math.min(want, tabs.size() - 1));
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        openTab(HOME);
+    }
+
+    private void openTabLazy(String url, boolean loadNow) {
+        openTab(loadNow ? url : null);
+        Tab t = tab();
+        if (t != null && !loadNow) t.pendingUrl = url;
+    }
+
+    private void saveSession() {
+        if (!Prefs.restoreTabs() || tabs.isEmpty()) return;
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (Tab t : tabs) {
+            String u = t.pendingUrl != null ? t.pendingUrl : t.web.getUrl();
+            arr.put(u == null ? "" : u);
+        }
+        Prefs.sessionTabs(arr.toString());
+        Prefs.sessionActive(Math.max(0, Math.min(active, tabs.size() - 1)));
+    }
+
+    @Override
+    public void onPause() {
+        saveSession();
+        super.onPause();
     }
 
     // ---------------------------------------------------------- tabs
@@ -125,7 +175,13 @@ public class BrowserFragment extends Fragment {
         Tab t = tab();
         webContainer.addView(t.web, new FrameLayout.LayoutParams(-1, -1));
         tabsOverlay.setVisibility(View.GONE);
+        if (t.pendingUrl != null && t.web.getUrl() == null) {
+            String u = t.pendingUrl;
+            t.pendingUrl = null;
+            t.web.loadUrl(u);
+        }
         refreshChrome();
+        saveSession();
     }
 
     private void closeTab(int index) {
@@ -145,6 +201,7 @@ public class BrowserFragment extends Fragment {
         } else {
             switchTab(active);
         }
+        saveSession();
     }
 
     /** Chrome-style back: overlay closes, then in-tab history, else not handled. */
@@ -396,11 +453,8 @@ public class BrowserFragment extends Fragment {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             String url = req.getUrl().toString();
             if (isMediaUrl(url)) addCandidate(tab, url);
-            if (Prefs.adBlock() && Prefs.ytBlock() && YtAdBlock.shouldInject(req)
-                    && !Prefs.adblockDisabledFor(YtHost(url))) {
-                WebResourceResponse injected = YtAdBlock.fetchAndInject(req, view.getContext());
-                if (injected != null) return injected;
-            }
+            // YouTube blocking is cosmetic-only (fail-safe): no main-frame HTML
+            // interception or response rewriting, so playback paths are untouched.
             if (AdBlocker.isBlocked(url)) {
                 tab.blockedCount++;
                 updateBadge(tab);
@@ -433,6 +487,8 @@ public class BrowserFragment extends Fragment {
             tab.blockedCount = 0;
             tab.bannerShown = false;
             tab.host = safeHost(url);
+            tab.pendingUrl = null;
+            saveSession();
             if (isActive()) {
                 ui.post(() -> {
                     address.setText(url);
@@ -465,8 +521,6 @@ public class BrowserFragment extends Fragment {
             }
         }
     }
-
-    private String YtHost(String url) { return safeHost(url); }
 
     private String safeHost(String url) {
         try {
