@@ -456,20 +456,30 @@ public class BrowserFragment extends Fragment {
                 .setPositiveButton(paused ? R.string.resume_blocking : R.string.pause_blocking,
                         (d, w) -> {
                             Prefs.setAdblockDisabledFor(t.host, !paused);
-                            clearSiteState(t);
                             Toast.makeText(getActivity(),
                                     paused ? R.string.adblock_on_site : R.string.adblock_off_site,
                                     Toast.LENGTH_SHORT).show();
                             t.web.reload();
                         })
+                .setNeutralButton(R.string.clear_site_data, (d, w) ->
+                        new AlertDialog.Builder(getActivity())
+                                .setTitle(R.string.clear_site_data)
+                                .setMessage(getString(R.string.clear_site_warning, t.host))
+                                .setPositiveButton(R.string.clear_site_data, (d2, w2) -> {
+                                    clearSiteState(t);
+                                    Toast.makeText(getActivity(), R.string.site_data_cleared,
+                                            Toast.LENGTH_SHORT).show();
+                                    t.web.reload();
+                                })
+                                .setNegativeButton(R.string.cancel, null)
+                                .show())
                 .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
     /**
-     * Give the site a clean slate after a pause/resume: state it saved while the
-     * blocker was on (cookies, local/session storage, cache) can keep a detection
-     * flag alive. Only this site's cookies and storage are cleared.
+     * Explicit user action only (never part of pause/resume): clears this site's
+     * cookies, local/session storage and the cache. Signs the user out of the site.
      */
     private void clearSiteState(Tab t) {
         try {

@@ -74,4 +74,7 @@
     <string name="set_paused_sites">Sites with blocking paused</string>
     <string name="paused_sites_hint">Tap a site to turn blocking back on</string>
     <string name="no_paused_sites">No paused sites</string>
+    <string name="clear_site_data">Clear this site\'s data</string>
+    <string name="clear_site_warning">This clears cookies and saved data for %1$s. You will be signed out of this site.</string>
+    <string name="site_data_cleared">Site data cleared</string>
 </resources>

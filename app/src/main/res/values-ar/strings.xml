@@ -74,4 +74,7 @@
     <string name="set_paused_sites">مواقع الحظر متوقف فيها</string>
     <string name="paused_sites_hint">اضغط على موقع لتشغيل الحظر فيه</string>
     <string name="no_paused_sites">لا توجد مواقع متوقفة</string>
+    <string name="clear_site_data">مسح بيانات هذا الموقع</string>
+    <string name="clear_site_warning">سيتم مسح الكوكيز والبيانات المحفوظة لـ %1$s. سيتم تسجيل خروجك من هذا الموقع.</string>
+    <string name="site_data_cleared">تم مسح بيانات الموقع</string>
 </resources>
