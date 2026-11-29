@@ -1,0 +1,8 @@
+.ytp-ad-module, .ytp-ad-overlay-container, .ytp-ad-text-overlay,
+ytm-promoted-sparkles-web-renderer, ytm-display-ad-renderer,
+ytm-ad-slot-renderer, ytm-companion-slot, .ytm-promoted-video-renderer,
+ytm-in-feed-ad-layout-renderer, .compact-ad, ytd-display-ad-renderer,
+ytd-promoted-sparkles-web-renderer, ytd-ad-slot-renderer,
+ytd-in-feed-ad-layout-renderer, #player-ads, .ytd-ad-slot-renderer {
+    display: none !important;
+}

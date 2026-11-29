@@ -44,7 +44,7 @@ public class DownloadStore extends SQLiteOpenHelper {
     }
 
     private DownloadStore(Context ctx) {
-        super(ctx, "downloads.db", null, 1);
+        super(ctx, "downloads.db", null, 2);
     }
 
     @Override
@@ -52,10 +52,19 @@ public class DownloadStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE downloads(" +
                 "id TEXT PRIMARY KEY, url TEXT, name TEXT, kind TEXT, state TEXT," +
                 "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER)");
+        createBrowseTables(db);
+    }
+
+    private static void createBrowseTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS history(" +
+                "url TEXT PRIMARY KEY, title TEXT, visited INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS bookmarks(" +
+                "url TEXT PRIMARY KEY, title TEXT, created INTEGER)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+        if (oldV < 2) createBrowseTables(db);
     }
 
     public synchronized void insert(Item it) {
@@ -94,6 +103,82 @@ public class DownloadStore extends SQLiteOpenHelper {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT * FROM downloads ORDER BY created DESC", null)) {
             while (c.moveToNext()) out.add(from(c));
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------- history & bookmarks
+
+    public static class Entry {
+        public String url;
+        public String title;
+        public long at;
+    }
+
+    public synchronized void addVisit(String url, String title) {
+        if (url == null || url.isEmpty()) return;
+        ContentValues v = new ContentValues();
+        v.put("url", url);
+        v.put("title", title == null ? "" : title);
+        v.put("visited", System.currentTimeMillis());
+        getWritableDatabase().insertWithOnConflict("history", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public synchronized List<Entry> listHistory(String query) {
+        return queryEntries("history", "visited", query);
+    }
+
+    public synchronized void deleteHistory(String url) {
+        getWritableDatabase().delete("history", "url=?", new String[]{url});
+    }
+
+    public synchronized void clearHistory() {
+        getWritableDatabase().delete("history", null, null);
+    }
+
+    public synchronized void addBookmark(String url, String title) {
+        if (url == null || url.isEmpty()) return;
+        ContentValues v = new ContentValues();
+        v.put("url", url);
+        v.put("title", title == null ? "" : title);
+        v.put("created", System.currentTimeMillis());
+        getWritableDatabase().insertWithOnConflict("bookmarks", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public synchronized void removeBookmark(String url) {
+        getWritableDatabase().delete("bookmarks", "url=?", new String[]{url});
+    }
+
+    public synchronized boolean isBookmarked(String url) {
+        if (url == null) return false;
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM bookmarks WHERE url=?", new String[]{url})) {
+            return c.moveToFirst();
+        }
+    }
+
+    public synchronized List<Entry> listBookmarks(String query) {
+        return queryEntries("bookmarks", "created", query);
+    }
+
+    private List<Entry> queryEntries(String table, String timeCol, String query) {
+        List<Entry> out = new ArrayList<>();
+        String sql = "SELECT url, title, " + timeCol + " FROM " + table;
+        String[] args = null;
+        if (query != null && !query.trim().isEmpty()) {
+            sql += " WHERE url LIKE ? OR title LIKE ?";
+            String like = "%" + query.trim() + "%";
+            args = new String[]{like, like};
+        }
+        sql += " ORDER BY " + timeCol + " DESC";
+        try (Cursor c = getReadableDatabase().rawQuery(sql, args)) {
+            while (c.moveToNext()) {
+                Entry e = new Entry();
+                e.url = c.getString(0);
+                e.title = c.getString(1);
+                e.at = c.getLong(2);
+                out.add(e);
+            }
         }
         return out;
     }

@@ -2,11 +2,15 @@ package com.bplus.downloader;
 
 import android.app.AlertDialog;
 import android.app.Fragment;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.graphics.drawable.PictureDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,6 +22,11 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -28,21 +37,30 @@ import java.util.Locale;
 
 public class BrowserFragment extends Fragment {
 
-    private WebView web;
+    /** One browser tab: its own WebView and per-page state. */
+    private static class Tab {
+        WebView web;
+        final LinkedHashSet<String> media = new LinkedHashSet<>();
+        int blockedCount = 0;
+        boolean bannerShown = false;
+        String host = "";
+    }
+
+    private final List<Tab> tabs = new ArrayList<>();
+    private int active = -1;
+
+    private FrameLayout webContainer;
+    private FrameLayout tabsOverlay;
     private EditText address;
     private TextView badge;
+    private TextView tabBadge;
     private TextView banner;
     private View downloadBtn;
+    private ImageButton starBtn;
     private final Handler ui = new Handler(Looper.getMainLooper());
-
-    /** Media candidates seen on the current page, in discovery order. */
-    private final LinkedHashSet<String> mediaCandidates = new LinkedHashSet<>();
-    private int blockedCount = 0;
-    private String currentHost = "";
 
     private static final String HOME = "https://www.google.com";
 
-    /** Video/audio URL shapes we can actually save (no DRM, no login bypass). */
     private static final String[] MEDIA_EXT = {
             ".mp4", ".webm", ".mkv", ".mov", ".m4v", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".m3u8"
     };
@@ -50,24 +68,19 @@ public class BrowserFragment extends Fragment {
     @Override
     public View onCreateView(LayoutInflater inf, ViewGroup c, Bundle b) {
         View v = inf.inflate(R.layout.fragment_browser, c, false);
-        web = v.findViewById(R.id.webView);
+        webContainer = v.findViewById(R.id.webContainer);
+        tabsOverlay = v.findViewById(R.id.tabsOverlay);
         address = v.findViewById(R.id.addressBar);
         badge = v.findViewById(R.id.shieldBadge);
+        tabBadge = v.findViewById(R.id.tabBadge);
         banner = v.findViewById(R.id.blockedBanner);
         downloadBtn = v.findViewById(R.id.btnDownloadVideo);
-
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setDomStorageEnabled(true);
-        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
-        web.getSettings().setSupportMultipleWindows(false); // popups can't open windows
-        web.getSettings().setBuiltInZoomControls(false);
-        web.getSettings().setUserAgentString(DownloadTask.USER_AGENT);
-
-        web.setWebViewClient(new Client());
-        web.setWebChromeClient(new WebChromeClient());
+        starBtn = v.findViewById(R.id.btnStar);
 
         v.findViewById(R.id.btnBack).setOnClickListener(x -> goBack());
         v.findViewById(R.id.btnShield).setOnClickListener(x -> toggleAdBlockForSite());
+        v.findViewById(R.id.btnTabs).setOnClickListener(x -> showTabsOverlay());
+        starBtn.setOnClickListener(x -> toggleBookmark());
         downloadBtn.setOnClickListener(x -> showQualitySheet());
 
         address.setOnEditorActionListener((tv, actionId, ev) -> {
@@ -78,9 +91,255 @@ public class BrowserFragment extends Fragment {
             return false;
         });
 
-        if (web.getOriginalUrl() == null) load(HOME);
+        if (tabs.isEmpty()) openTab(HOME);
         return v;
     }
+
+    // ---------------------------------------------------------- tabs
+
+    private Tab tab() { return active >= 0 && active < tabs.size() ? tabs.get(active) : null; }
+    private WebView web() { Tab t = tab(); return t == null ? null : t.web; }
+
+    private void openTab(String url) {
+        if (getActivity() == null) return;
+        Tab t = new Tab();
+        t.web = new WebView(getActivity());
+        t.web.getSettings().setJavaScriptEnabled(true);
+        t.web.getSettings().setDomStorageEnabled(true);
+        t.web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        t.web.getSettings().setSupportMultipleWindows(false);
+        t.web.getSettings().setBuiltInZoomControls(false);
+        t.web.getSettings().setUserAgentString(DownloadTask.USER_AGENT);
+        t.web.setWebViewClient(new Client(t));
+        t.web.setWebChromeClient(new WebChromeClient());
+        tabs.add(t);
+        switchTab(tabs.size() - 1);
+        if (url != null) t.web.loadUrl(url);
+    }
+
+    private void switchTab(int index) {
+        if (index < 0 || index >= tabs.size()) return;
+        WebView current = web();
+        if (current != null) webContainer.removeView(current);
+        active = index;
+        Tab t = tab();
+        webContainer.addView(t.web, new FrameLayout.LayoutParams(-1, -1));
+        tabsOverlay.setVisibility(View.GONE);
+        refreshChrome();
+    }
+
+    private void closeTab(int index) {
+        if (index < 0 || index >= tabs.size()) return;
+        Tab t = tabs.remove(index);
+        if (t.web.getParent() != null) webContainer.removeView(t.web);
+        t.web.destroy();
+        if (tabs.isEmpty()) {
+            active = -1;
+            openTab(HOME);
+            return;
+        }
+        if (active >= tabs.size()) active = tabs.size() - 1;
+        else if (index < active) active--;
+        if (tabsOverlay.getVisibility() == View.VISIBLE) {
+            buildTabsGrid();
+        } else {
+            switchTab(active);
+        }
+    }
+
+    /** Chrome-style back: overlay closes, then in-tab history, else not handled. */
+    public boolean handleBack() {
+        if (tabsOverlay.getVisibility() == View.VISIBLE) {
+            tabsOverlay.setVisibility(View.GONE);
+            return true;
+        }
+        WebView w = web();
+        if (w != null && w.canGoBack()) {
+            w.goBack();
+            return true;
+        }
+        return false;
+    }
+
+    public boolean canGoBack() { WebView w = web(); return w != null && w.canGoBack(); }
+    public void goBack() { WebView w = web(); if (w != null && w.canGoBack()) w.goBack(); }
+
+    private void refreshChrome() {
+        Tab t = tab();
+        if (t == null) return;
+        tabBadge.setText(String.valueOf(Math.min(tabs.size(), 99)));
+        address.setText(t.web.getUrl() == null ? "" : t.web.getUrl());
+        badge.setVisibility(t.blockedCount > 0 ? View.VISIBLE : View.GONE);
+        badge.setText(String.valueOf(Math.min(t.blockedCount, 99)));
+        banner.setVisibility(View.GONE);
+        downloadBtn.setVisibility(t.media.isEmpty() ? View.GONE : View.VISIBLE);
+        refreshStar();
+    }
+
+    private void refreshStar() {
+        WebView w = web();
+        boolean marked = w != null && w.getUrl() != null
+                && DownloadStore.get(getActivity()).isBookmarked(w.getUrl());
+        starBtn.setImageResource(marked ? R.drawable.ic_star_fill : R.drawable.ic_star);
+    }
+
+    // ---------------------------------------------------------- tab switcher
+
+    private void showTabsOverlay() {
+        buildTabsGrid();
+        tabsOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void buildTabsGrid() {
+        if (getActivity() == null) return;
+        tabsOverlay.removeAllViews();
+
+        LinearLayout root = new LinearLayout(getActivity());
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF0F1115);
+
+        // header: history button, title, new tab button
+        LinearLayout header = new LinearLayout(getActivity());
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        ImageButton historyBtn = new ImageButton(getActivity());
+        historyBtn.setImageResource(R.drawable.ic_clock);
+        historyBtn.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        historyBtn.setOnClickListener(x ->
+                startActivity(new Intent(getActivity(), HistoryActivity.class)));
+        header.addView(historyBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+        TextView title = new TextView(getActivity());
+        title.setText(R.string.tabs_title);
+        title.setTextColor(0xFFF0F2F5);
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        ImageButton closeOverlay = new ImageButton(getActivity());
+        closeOverlay.setImageResource(R.drawable.ic_close);
+        closeOverlay.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        closeOverlay.setOnClickListener(x -> tabsOverlay.setVisibility(View.GONE));
+        header.addView(closeOverlay, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        root.addView(header);
+
+        ScrollView scroll = new ScrollView(getActivity());
+        LinearLayout grid = new LinearLayout(getActivity());
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(12), dp(4), dp(12), dp(24));
+        scroll.addView(grid);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        int cardW = (getResources().getDisplayMetrics().widthPixels - dp(12 * 2 + 12)) / 2;
+        int cardH = (int) (cardW * 1.15);
+
+        List<View> cards = new ArrayList<>();
+        for (int i = 0; i < tabs.size(); i++) cards.add(tabCard(i, cardW, cardH));
+        cards.add(newTabCard(cardW, cardH));
+
+        for (int i = 0; i < cards.size(); i += 2) {
+            LinearLayout row = new LinearLayout(getActivity());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            rowLp.setMargins(0, 0, 0, dp(12));
+            row.setLayoutParams(rowLp);
+            LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(cardW, cardH);
+            if (i + 1 < cards.size()) cardLp.setMargins(0, 0, dp(12), 0);
+            row.addView(cards.get(i), cardLp);
+            if (i + 1 < cards.size()) {
+                row.addView(cards.get(i + 1), new LinearLayout.LayoutParams(cardW, cardH));
+            }
+            grid.addView(row);
+        }
+
+        tabsOverlay.addView(root, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private View tabCard(int index, int w, int h) {
+        Tab t = tabs.get(index);
+        LinearLayout card = new LinearLayout(getActivity());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundResource(R.drawable.bg_card_round);
+        if (index == active) card.setBackgroundColor(0xFF1A2740);
+
+        // title row with close button
+        LinearLayout top = new LinearLayout(getActivity());
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(8), dp(6), dp(8), 0);
+        TextView name = new TextView(getActivity());
+        String tabTitle = t.web.getTitle();
+        name.setText(tabTitle == null || tabTitle.isEmpty()
+                ? safeHost(t.web.getUrl()) : tabTitle);
+        name.setTextColor(0xFFF0F2F5);
+        name.setTextSize(13);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton close = new ImageButton(getActivity());
+        close.setImageResource(R.drawable.ic_close);
+        close.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        close.setOnClickListener(x -> closeTab(index));
+        top.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        card.addView(top);
+
+        // thumbnail
+        ImageView thumb = new ImageView(getActivity());
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        try {
+            android.graphics.Picture pic = t.web.capturePicture();
+            if (pic != null && pic.getWidth() > 0) {
+                thumb.setImageDrawable(new PictureDrawable(pic));
+            }
+        } catch (Exception ignored) {
+        }
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        thumbLp.setMargins(dp(8), dp(6), dp(8), dp(4));
+        card.addView(thumb, thumbLp);
+
+        TextView url = new TextView(getActivity());
+        url.setText(safeHost(t.web.getUrl()));
+        url.setTextColor(0xFF969CA4);
+        url.setTextSize(11);
+        url.setSingleLine(true);
+        url.setGravity(Gravity.CENTER);
+        card.addView(url, new LinearLayout.LayoutParams(-1, -2));
+        card.setPadding(0, 0, 0, dp(8));
+
+        card.setOnClickListener(x -> switchTab(index));
+        return card;
+    }
+
+    private View newTabCard(int w, int h) {
+        LinearLayout card = new LinearLayout(getActivity());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setBackgroundResource(R.drawable.bg_card_round);
+        TextView plus = new TextView(getActivity());
+        plus.setText("+");
+        plus.setTextColor(0xFF2F7DFF);
+        plus.setTextSize(44);
+        plus.setGravity(Gravity.CENTER);
+        card.addView(plus);
+        TextView label = new TextView(getActivity());
+        label.setText(R.string.new_tab);
+        label.setTextColor(0xFF2F7DFF);
+        label.setTextSize(14);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setGravity(Gravity.CENTER);
+        card.addView(label);
+        card.setOnClickListener(x -> openTab(HOME));
+        return card;
+    }
+
+    // ---------------------------------------------------------- navigation
 
     public void load(String input) {
         if (input == null || input.trim().isEmpty()) return;
@@ -93,31 +352,58 @@ public class BrowserFragment extends Fragment {
         } else {
             url = "https://www.google.com/search?q=" + Uri.encode(input);
         }
-        web.loadUrl(url);
+        WebView w = web();
+        if (w != null) w.loadUrl(url);
     }
 
-    public boolean canGoBack() { return web != null && web.canGoBack(); }
-    public void goBack() { if (web != null && web.canGoBack()) web.goBack(); }
+    private void toggleBookmark() {
+        WebView w = web();
+        if (w == null || w.getUrl() == null || !w.getUrl().startsWith("http")) return;
+        DownloadStore store = DownloadStore.get(getActivity());
+        String url = w.getUrl();
+        if (store.isBookmarked(url)) {
+            store.removeBookmark(url);
+            Toast.makeText(getActivity(), R.string.bookmark_removed, Toast.LENGTH_SHORT).show();
+        } else {
+            String title = w.getTitle();
+            store.addBookmark(url, title == null || title.isEmpty() ? safeHost(url) : title);
+            Toast.makeText(getActivity(), R.string.bookmark_added, Toast.LENGTH_SHORT).show();
+        }
+        refreshStar();
+    }
 
     private void toggleAdBlockForSite() {
-        if (currentHost.isEmpty()) return;
-        boolean nowOff = !Prefs.adblockDisabledFor(currentHost);
-        Prefs.setAdblockDisabledFor(currentHost, nowOff);
+        Tab t = tab();
+        if (t == null || t.host.isEmpty()) return;
+        boolean nowOff = !Prefs.adblockDisabledFor(t.host);
+        Prefs.setAdblockDisabledFor(t.host, nowOff);
         Toast.makeText(getActivity(),
                 nowOff ? R.string.adblock_off_site : R.string.adblock_on_site,
                 Toast.LENGTH_SHORT).show();
-        web.reload();
+        t.web.reload();
     }
 
+    // ---------------------------------------------------------- web client
+
     private class Client extends WebViewClient {
+        private final Tab tab;
+
+        Client(Tab tab) { this.tab = tab; }
+
+        private boolean isActive() { return tab() == this.tab; }
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             String url = req.getUrl().toString();
-            if (isMediaUrl(url)) addCandidate(url);
+            if (isMediaUrl(url)) addCandidate(tab, url);
+            if (Prefs.adBlock() && Prefs.ytBlock() && YtAdBlock.shouldInject(req)
+                    && !Prefs.adblockDisabledFor(YtHost(url))) {
+                WebResourceResponse injected = YtAdBlock.fetchAndInject(req, view.getContext());
+                if (injected != null) return injected;
+            }
             if (AdBlocker.isBlocked(url)) {
-                blockedCount++;
-                updateBadge();
+                tab.blockedCount++;
+                updateBadge(tab);
                 return AdBlocker.emptyResponse();
             }
             return null;
@@ -128,15 +414,13 @@ public class BrowserFragment extends Fragment {
             String url = req.getUrl().toString();
             if (url.startsWith("intent://") || url.startsWith("tel:")
                     || url.startsWith("mailto:") || url.startsWith("market:")) {
-                return true; // don't error out on app links
+                return true;
             }
-            // popup control: a navigation with no user gesture to a different
-            // host is a redirect/popup; block it when the popup blocker is on
             if (Prefs.popupBlock() && !req.hasGesture() && !req.isRedirect()) {
                 String newHost = safeHost(url);
-                if (!currentHost.isEmpty() && !newHost.isEmpty() && !newHost.equals(currentHost)) {
-                    blockedCount++;
-                    updateBadge();
+                if (!tab.host.isEmpty() && !newHost.isEmpty() && !newHost.equals(tab.host)) {
+                    tab.blockedCount++;
+                    updateBadge(tab);
                     return true;
                 }
             }
@@ -145,23 +429,44 @@ public class BrowserFragment extends Fragment {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            mediaCandidates.clear();
-            blockedCount = 0;
-            currentHost = safeHost(url);
-            ui.post(() -> {
-                address.setText(url);
-                badge.setVisibility(View.GONE);
-                banner.setVisibility(View.GONE);
-                downloadBtn.setVisibility(View.GONE);
-            });
+            tab.media.clear();
+            tab.blockedCount = 0;
+            tab.bannerShown = false;
+            tab.host = safeHost(url);
+            if (isActive()) {
+                ui.post(() -> {
+                    address.setText(url);
+                    badge.setVisibility(View.GONE);
+                    banner.setVisibility(View.GONE);
+                    downloadBtn.setVisibility(View.GONE);
+                    refreshStar();
+                });
+            }
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            sniffVideos();
-            updateBadge();
+            // record history
+            if (Prefs.saveHistory() && url != null && url.startsWith("http")
+                    && getActivity() != null) {
+                String title = view.getTitle();
+                DownloadStore.get(getActivity()).addVisit(url,
+                        title == null || title.isEmpty() ? safeHost(url) : title);
+            }
+            // YouTube SPA navigations don't re-run the injected script; re-apply it
+            if (Prefs.adBlock() && Prefs.ytBlock() && YtAdBlock.isYouTubeHost(tab.host)
+                    && !Prefs.adblockDisabledFor(tab.host)) {
+                view.evaluateJavascript(YtAdBlock.script(view.getContext()), null);
+            }
+            sniffVideos(tab);
+            if (isActive()) {
+                updateBadge(tab);
+                ui.post(() -> refreshStar());
+            }
         }
     }
+
+    private String YtHost(String url) { return safeHost(url); }
 
     private String safeHost(String url) {
         try {
@@ -180,21 +485,20 @@ public class BrowserFragment extends Fragment {
         return false;
     }
 
-    private void addCandidate(String url) {
+    private void addCandidate(Tab tab, String url) {
         boolean added;
-        synchronized (mediaCandidates) { added = mediaCandidates.add(url); }
-        if (added) ui.post(() -> downloadBtn.setVisibility(View.VISIBLE));
+        synchronized (tab.media) { added = tab.media.add(url); }
+        if (added && tab() == tab) ui.post(() -> downloadBtn.setVisibility(View.VISIBLE));
     }
 
-    /** Ask the page for its <video> sources directly (covers players that lazy-load). */
-    private void sniffVideos() {
+    private void sniffVideos(Tab tab) {
         String js = "(function(){try{var out=[];var vs=document.getElementsByTagName('video');" +
                 "for(var i=0;i<vs.length;i++){var v=vs[i];var s=v.currentSrc||v.src||'';" +
                 "if(s&&s.indexOf('http')===0)out.push(s);" +
                 "var ss=v.getElementsByTagName('source');" +
                 "for(var j=0;j<ss.length;j++){var u=ss[j].src;if(u&&u.indexOf('http')===0)out.push(u);}" +
                 "}return JSON.stringify(out);}catch(e){return '[]';}})()";
-        web.evaluateJavascript(js, result -> {
+        tab.web.evaluateJavascript(js, result -> {
             if (result == null) return;
             try {
                 String r = result;
@@ -203,28 +507,29 @@ public class BrowserFragment extends Fragment {
                 org.json.JSONArray arr = new org.json.JSONArray(r);
                 for (int i = 0; i < arr.length(); i++) {
                     String s = arr.getString(i);
-                    if (isMediaUrl(s)) addCandidate(s);
+                    if (isMediaUrl(s)) addCandidate(tab, s);
                 }
             } catch (Exception ignored) {
             }
         });
     }
 
-    private void updateBadge() {
+    /** Badge updates live; the pill shows once per page and never comes back. */
+    private void updateBadge(Tab tab) {
         ui.post(() -> {
-            if (blockedCount > 0) {
-                badge.setText(String.valueOf(Math.min(blockedCount, 99)));
+            if (tab != tab()) return;
+            if (tab.blockedCount > 0) {
+                badge.setText(String.valueOf(Math.min(tab.blockedCount, 99)));
                 badge.setVisibility(View.VISIBLE);
-                banner.setText(getString(R.string.ads_blocked_count, blockedCount));
-                banner.setVisibility(View.VISIBLE);
-                // transient overlay: never cover the page for more than a moment
-                ui.removeCallbacks(hideBanner);
-                ui.postDelayed(hideBanner, 3000);
+                if (!tab.bannerShown) {
+                    tab.bannerShown = true;
+                    banner.setText(getString(R.string.ads_blocked_count, tab.blockedCount));
+                    banner.setVisibility(View.VISIBLE);
+                    ui.postDelayed(() -> banner.setVisibility(View.GONE), 3000);
+                }
             }
         });
     }
-
-    private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
 
     // ---------------------------------------------------------- quality sheet
 
@@ -236,8 +541,10 @@ public class BrowserFragment extends Fragment {
     }
 
     private void showQualitySheet() {
+        Tab t = tab();
+        if (t == null) return;
         List<String> urls;
-        synchronized (mediaCandidates) { urls = new ArrayList<>(mediaCandidates); }
+        synchronized (t.media) { urls = new ArrayList<>(t.media); }
         if (urls.isEmpty() || getActivity() == null) return;
 
         List<Option> options = new ArrayList<>();
@@ -280,8 +587,6 @@ public class BrowserFragment extends Fragment {
                 .create();
         dialog.show();
 
-        // resolve real sizes and HLS quality variants in the background;
-        // unknown sizes stay marked unknown (never guessed)
         new Thread(() -> {
             List<Option> resolved = new ArrayList<>(options);
             for (int i = 0; i < options.size(); i++) {

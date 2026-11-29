@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.navBrowser).setOnClickListener(v -> show(true));
         findViewById(R.id.navDownloads).setOnClickListener(v -> show(false));
+        findViewById(R.id.navSettings).setOnClickListener(v ->
+                startActivity(new Intent(this, SettingsActivity.class)));
         tintNav();
 
         if (Build.VERSION.SDK_INT >= 33) {
@@ -101,12 +103,13 @@ public class MainActivity extends Activity {
         ((TextView) findViewById(R.id.navBrowserText)).setTextColor(showingBrowser ? active : idle);
         ((ImageView) findViewById(R.id.navDownloadsIcon)).setColorFilter(showingBrowser ? idle : active);
         ((TextView) findViewById(R.id.navDownloadsText)).setTextColor(showingBrowser ? idle : active);
+        ((ImageView) findViewById(R.id.navSettingsIcon)).setColorFilter(idle);
+        ((TextView) findViewById(R.id.navSettingsText)).setTextColor(idle);
     }
 
     @Override
     public void onBackPressed() {
-        if (showingBrowser && browserFragment.canGoBack()) {
-            browserFragment.goBack();
+        if (showingBrowser && browserFragment.handleBack()) {
             return;
         }
         if (!showingBrowser) {

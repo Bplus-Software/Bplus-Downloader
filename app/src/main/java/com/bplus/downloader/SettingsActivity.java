@@ -83,7 +83,9 @@ public class SettingsActivity extends Activity {
 
         section(getString(R.string.sec_browser));
         toggleRow(R.string.set_adblock, Prefs.adBlock(), Prefs::adBlock);
+        toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
+        toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
 
         section(getString(R.string.sec_general));
         String[] langs = {getString(R.string.lang_system), "العربية", "English"};

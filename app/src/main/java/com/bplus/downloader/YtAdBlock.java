@@ -1,0 +1,136 @@
+package com.bplus.downloader;
+
+import android.content.Context;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * YouTube content blocking. The page's own main-frame HTML is fetched and the
+ * blocker script + cosmetic CSS are injected at the top, so they run before the
+ * site's scripts. Player-API responses are cleaned in-page by the script.
+ * Content filtering only: no DRM, login or protection bypass.
+ */
+public class YtAdBlock {
+
+    private static String js;
+    private static String css;
+
+    private static synchronized void loadAssets(Context ctx) {
+        if (js != null) return;
+        js = readAsset(ctx, "yt_block.js");
+        css = readAsset(ctx, "yt_block.css");
+    }
+
+    private static String readAsset(Context ctx, String name) {
+        try (InputStream in = ctx.getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Hosts where the YouTube blocker pack applies. */
+    static boolean isYouTubeHost(String host) {
+        if (host == null) return false;
+        host = host.toLowerCase(Locale.US);
+        return host.equals("m.youtube.com") || host.equals("www.youtube.com")
+                || host.equals("youtube.com") || host.equals("music.youtube.com");
+    }
+
+    /** Should we intercept this request to inject the blocker into the HTML? */
+    public static boolean shouldInject(WebResourceRequest req) {
+        if (req == null || !req.isForMainFrame()) return false;
+        if (!"GET".equalsIgnoreCase(req.getMethod())) return false;
+        String host = req.getUrl().getHost();
+        return isYouTubeHost(host);
+    }
+
+    /** Pure: insert the snippet right after <head...> if present, else prepend. */
+    static String injectIntoHtml(String html, String snippet) {
+        String lower = html.toLowerCase(Locale.US);
+        int head = lower.indexOf("<head");
+        if (head >= 0) {
+            int close = lower.indexOf('>', head);
+            if (close >= 0) {
+                return html.substring(0, close + 1) + snippet + html.substring(close + 1);
+            }
+        }
+        return snippet + html;
+    }
+
+    /** JS + CSS as one snippet for in-page injection via evaluateJavascript. */
+    public static String snippet(Context ctx) {
+        loadAssets(ctx);
+        return "<style>" + css + "</style><script>" + js + "</script>";
+    }
+
+    /** Script only (for evaluateJavascript after load, e.g. SPA navigations). */
+    public static String script(Context ctx) {
+        loadAssets(ctx);
+        return js;
+    }
+
+    /**
+     * Fetch the main-frame HTML with the page's own cookies/headers and return
+     * it with the blocker injected. Runs on a background thread (WebView calls
+     * shouldInterceptRequest off the main thread).
+     */
+    public static WebResourceResponse fetchAndInject(WebResourceRequest req, Context ctx) {
+        HttpURLConnection c = null;
+        try {
+            loadAssets(ctx);
+            c = (HttpURLConnection) new URL(req.getUrl().toString()).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setInstanceFollowRedirects(false); // let the WebView follow redirects itself
+            Map<String, String> headers = req.getRequestHeaders();
+            if (headers != null) {
+                for (Map.Entry<String, String> h : headers.entrySet()) {
+                    if (h.getKey() == null) continue;
+                    String k = h.getKey().toLowerCase(Locale.US);
+                    if (k.equals("accept-encoding") || k.equals("connection")
+                            || k.equals("host") || k.equals("content-length")) continue;
+                    c.setRequestProperty(h.getKey(), h.getValue());
+                }
+            }
+            // uncompressed so the HTML can be edited
+            c.setRequestProperty("Accept-Encoding", "identity");
+
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) return null; // redirect/error: let WebView handle it
+            String type = c.getContentType();
+            if (type == null || !type.toLowerCase(Locale.US).contains("text/html")) return null;
+
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(65536);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            String html = out.toString("UTF-8");
+            String injected = injectIntoHtml(html, snippet(ctx));
+            byte[] bytes = injected.getBytes(StandardCharsets.UTF_8);
+            WebResourceResponse resp = new WebResourceResponse("text/html", "utf-8",
+                    new ByteArrayInputStream(bytes));
+            resp.setStatusCodeAndReasonPhrase(code, "OK");
+            return resp;
+        } catch (Exception e) {
+            return null; // fall back to the normal load
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+}

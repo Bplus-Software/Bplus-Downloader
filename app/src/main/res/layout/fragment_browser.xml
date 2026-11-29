@@ -21,6 +21,14 @@
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="back" />
 
+        <ImageButton
+            android:id="@+id/btnStar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_star"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="bookmark" />
+
         <EditText
             android:id="@+id/addressBar"
             android:layout_width="0dp"
@@ -39,6 +47,33 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:importantForAutofill="no" />
+
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp">
+
+            <ImageButton
+                android:id="@+id/btnTabs"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_tabs"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="tabs" />
+
+            <TextView
+                android:id="@+id/tabBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end"
+                android:background="@drawable/bg_badge"
+                android:textColor="#FFFFFF"
+                android:textSize="10sp"
+                android:minWidth="18dp"
+                android:gravity="center"
+                android:paddingStart="3dp"
+                android:paddingEnd="3dp"
+                android:text="1" />
+        </FrameLayout>
 
         <FrameLayout
             android:layout_width="40dp"
@@ -70,12 +105,13 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/webArea"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <WebView
-            android:id="@+id/webView"
+        <FrameLayout
+            android:id="@+id/webContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
@@ -108,5 +144,13 @@
             android:minHeight="48dp"
             android:visibility="gone"
             android:text="@string/download" />
+
+        <!-- tab switcher overlay, built programmatically -->
+        <FrameLayout
+            android:id="@+id/tabsOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/bg"
+            android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

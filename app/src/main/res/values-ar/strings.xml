@@ -52,4 +52,18 @@
     <string name="notif_title">جارٍ التحميل</string>
     <string name="no_downloads">لا توجد تحميلات بعد</string>
     <string name="grant_notifications">اسمح بالإشعارات لمتابعة تقدم التحميل</string>
+    <string name="tab_settings">الإعدادات</string>
+    <string name="tabs_title">التابات</string>
+    <string name="new_tab">تاب جديد</string>
+    <string name="history_title">السجل</string>
+    <string name="bookmarks_title">المفضلة</string>
+    <string name="clear_all">مسح الكل</string>
+    <string name="no_history">لا يوجد سجل بعد</string>
+    <string name="no_bookmarks">لا توجد مفضلة بعد</string>
+    <string name="bookmark_added">تم الحفظ في المفضلة</string>
+    <string name="bookmark_removed">تمت الإزالة من المفضلة</string>
+    <string name="set_save_history">حفظ سجل التصفح</string>
+    <string name="set_yt_block">حظر أقوى لإعلانات يوتيوب</string>
+    <string name="long_press_delete">اضغط مطولًا للحذف</string>
+    <string name="search_hint">بحث</string>
 </resources>

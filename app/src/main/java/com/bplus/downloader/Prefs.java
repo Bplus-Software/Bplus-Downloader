@@ -40,6 +40,12 @@ public class Prefs {
     public static boolean autoUpdate() { return p.getBoolean("auto_update", true); }
     public static void autoUpdate(boolean v) { p.edit().putBoolean("auto_update", v).apply(); }
 
+    public static boolean saveHistory() { return p.getBoolean("save_history", true); }
+    public static void saveHistory(boolean v) { p.edit().putBoolean("save_history", v).apply(); }
+
+    public static boolean ytBlock() { return p.getBoolean("yt_block", true); }
+    public static void ytBlock(boolean v) { p.edit().putBoolean("yt_block", v).apply(); }
+
     public static boolean adblockDisabledFor(String host) {
         return p.getBoolean("adblock_off_" + host, false);
     }
