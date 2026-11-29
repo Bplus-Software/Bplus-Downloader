@@ -739,31 +739,190 @@ public class BrowserFragment extends Fragment {
             options.add(o);
         }
 
-        List<String> labels = new ArrayList<>();
-        for (Option o : options) labels.add(rowText(o));
 
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(getActivity(),
-                android.R.layout.simple_list_item_1, labels);
-        AlertDialog dialog = new AlertDialog.Builder(getActivity())
-                .setTitle(R.string.download_video)
-                .setAdapter(adapter, (d, which) -> {
-                    if (which >= options.size()) return;
-                    Option o = options.get(which);
-                    DownloadStore.Item it = new DownloadStore.Item();
-                    it.id = DownloadService.newId();
-                    it.url = o.url;
-                    it.kind = o.kind;
-                    it.name = o.kind.equals(DownloadStore.KIND_HLS)
-                            ? Util.ensureExt("video-" + it.id, ".ts")
-                            : Util.guessFilename(o.url, null);
-                    it.total = o.size;
-                    it.createdAt = System.currentTimeMillis();
-                    DownloadService.enqueue(getActivity(), it);
-                    Toast.makeText(getActivity(), R.string.download, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .create();
+        boolean allAudio = true, allVideo = true;
+        for (Option o : options) {
+            boolean au = isAudioUrl(o.url);
+            if (!au) allAudio = false;
+            if (au) allVideo = false;
+        }
+        int titleRes = allAudio ? R.string.download_audio
+                : allVideo ? R.string.download_video : R.string.download_file;
+
+        final int[] sel = {0};
+        android.app.Activity act = getActivity();
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(20), dp(20), dp(16));
+        android.graphics.drawable.GradientDrawable bgd = new android.graphics.drawable.GradientDrawable();
+        bgd.setColor(getResources().getColor(R.color.card));
+        bgd.setCornerRadius(dp(20));
+        bgd.setStroke(dp(1), getResources().getColor(R.color.border));
+        root.setBackground(bgd);
+
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = new TextView(act);
+        icon.setText(allAudio ? "\u266A" : "\u25B6");
+        icon.setTextColor(getResources().getColor(R.color.accent));
+        icon.setTextSize(20);
+        icon.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable ibg = new android.graphics.drawable.GradientDrawable();
+        ibg.setColor(getResources().getColor(R.color.card2));
+        ibg.setCornerRadius(dp(12));
+        icon.setBackground(ibg);
+        head.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout titles = new LinearLayout(act);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(12), 0, dp(12), 0);
+        TextView title = new TextView(act);
+        title.setText(titleRes);
+        title.setTextColor(getResources().getColor(R.color.text));
+        title.setTextSize(18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView subT = new TextView(act);
+        subT.setText(allAudio ? R.string.type_audio : allVideo ? R.string.type_video : R.string.type_file);
+        subT.setTextColor(getResources().getColor(R.color.sub));
+        subT.setTextSize(13);
+        titles.addView(title);
+        titles.addView(subT);
+        head.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(head);
+
+        View div = new View(act);
+        div.setBackgroundColor(getResources().getColor(R.color.border));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.setMargins(0, dp(14), 0, dp(10));
+        root.addView(div, dlp);
+
+        LinearLayout rows = new LinearLayout(act);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(act);
+        sv.addView(rows);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView folder = new TextView(act);
+        folder.setText(getString(R.string.save_to) + "  Downloads/B+");
+        folder.setTextColor(getResources().getColor(R.color.sub));
+        folder.setTextSize(13);
+        folder.setPadding(0, dp(12), 0, dp(14));
+        root.addView(folder);
+
+        LinearLayout btns = new LinearLayout(act);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancelB = new TextView(act);
+        cancelB.setText(R.string.cancel);
+        cancelB.setTextColor(getResources().getColor(R.color.text));
+        cancelB.setTextSize(16);
+        cancelB.setTypeface(Typeface.DEFAULT_BOLD);
+        cancelB.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+        cbg.setColor(0x00000000);
+        cbg.setCornerRadius(dp(14));
+        cbg.setStroke(dp(2), getResources().getColor(R.color.sub));
+        cancelB.setBackground(cbg);
+        TextView okB = new TextView(act);
+        okB.setText(R.string.download);
+        okB.setTextColor(0xFFFFFFFF);
+        okB.setTextSize(17);
+        okB.setTypeface(Typeface.DEFAULT_BOLD);
+        okB.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable obg = new android.graphics.drawable.GradientDrawable();
+        obg.setColor(getResources().getColor(R.color.accent));
+        obg.setCornerRadius(dp(14));
+        okB.setBackground(obg);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        cl.setMargins(0, 0, dp(10), 0);
+        btns.addView(cancelB, cl);
+        btns.addView(okB, new LinearLayout.LayoutParams(0, dp(52), 1.4f));
+        root.addView(btns);
+
+        AlertDialog dialog = new AlertDialog.Builder(act).setView(root).create();
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+
+        Runnable render = new Runnable() {
+            @Override public void run() {
+                rows.removeAllViews();
+                boolean single = options.size() == 1 && !DownloadStore.KIND_HLS.equals(options.get(0).kind);
+                for (int i = 0; i < options.size(); i++) {
+                    Option o = options.get(i);
+                    String sz = o.size > 0 ? Util.formatBytes(o.size) : getString(R.string.size_unknown);
+                    if (single) {
+                        TextView nm = new TextView(act);
+                        nm.setText(o.label);
+                        nm.setTextColor(getResources().getColor(R.color.text));
+                        nm.setTextSize(16);
+                        nm.setTypeface(Typeface.DEFAULT_BOLD);
+                        TextView sv2 = new TextView(act);
+                        sv2.setText(sz);
+                        sv2.setTextColor(getResources().getColor(R.color.sub));
+                        sv2.setTextSize(14);
+                        rows.addView(nm);
+                        rows.addView(sv2);
+                        continue;
+                    }
+                    final int idx = i;
+                    boolean on = idx == sel[0];
+                    LinearLayout row = new LinearLayout(act);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(14), dp(12), dp(14), dp(12));
+                    android.graphics.drawable.GradientDrawable rbg = new android.graphics.drawable.GradientDrawable();
+                    rbg.setColor(getResources().getColor(R.color.card2));
+                    rbg.setCornerRadius(dp(12));
+                    rbg.setStroke(dp(on ? 2 : 1), getResources().getColor(on ? R.color.accent : R.color.border));
+                    row.setBackground(rbg);
+                    View dot = new View(act);
+                    android.graphics.drawable.GradientDrawable dbg = new android.graphics.drawable.GradientDrawable();
+                    dbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                    dbg.setColor(on ? getResources().getColor(R.color.accent) : 0x00000000);
+                    dbg.setStroke(dp(2), getResources().getColor(on ? R.color.accent : R.color.sub));
+                    dot.setBackground(dbg);
+                    row.addView(dot, new LinearLayout.LayoutParams(dp(18), dp(18)));
+                    TextView lb = new TextView(act);
+                    lb.setText(o.label);
+                    lb.setTextColor(getResources().getColor(R.color.text));
+                    lb.setTextSize(15);
+                    lb.setTypeface(Typeface.DEFAULT_BOLD);
+                    lb.setPadding(dp(12), 0, dp(12), 0);
+                    row.addView(lb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    TextView sz2 = new TextView(act);
+                    sz2.setText(sz);
+                    sz2.setTextColor(getResources().getColor(R.color.sub));
+                    sz2.setTextSize(13);
+                    row.addView(sz2);
+                    row.setOnClickListener(v -> { sel[0] = idx; run(); });
+                    LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rl.setMargins(0, 0, 0, dp(8));
+                    rows.addView(row, rl);
+                }
+            }
+        };
+        render.run();
+        cancelB.setOnClickListener(v -> dialog.dismiss());
+        okB.setOnClickListener(v -> {
+            int which = sel[0];
+            if (which < 0 || which >= options.size()) return;
+            Option o = options.get(which);
+            DownloadStore.Item it = new DownloadStore.Item();
+            it.id = DownloadService.newId();
+            it.url = o.url;
+            it.kind = o.kind;
+            it.name = o.kind.equals(DownloadStore.KIND_HLS)
+                    ? Util.ensureExt("video-" + it.id, ".ts")
+                    : Util.guessFilename(o.url, null);
+            it.total = o.size;
+            it.createdAt = System.currentTimeMillis();
+            DownloadService.enqueue(act, it);
+            Toast.makeText(act, R.string.download_started, Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
         dialog.show();
+        dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f),
+                ViewGroup.LayoutParams.WRAP_CONTENT);
 
         new Thread(() -> {
             List<Option> resolved = new ArrayList<>(options);
@@ -804,13 +963,23 @@ public class BrowserFragment extends Fragment {
             }
             ui.post(() -> {
                 if (!dialog.isShowing()) return;
+                String keep = sel[0] >= 0 && sel[0] < options.size() ? options.get(sel[0]).url : null;
                 options.clear();
                 options.addAll(resolved);
-                labels.clear();
-                for (Option o : options) labels.add(rowText(o));
-                adapter.notifyDataSetChanged();
+                int ni = 0;
+                for (int k = 0; k < options.size(); k++)
+                    if (options.get(k).url.equals(keep)) ni = k;
+                sel[0] = ni;
+                render.run();
             });
         }, "quality-probe").start();
+    }
+
+    static boolean isAudioUrl(String url) {
+        String u = url.toLowerCase(Locale.US);
+        int q = u.indexOf('?');
+        if (q >= 0) u = u.substring(0, q);
+        return u.endsWith(".mp3") || u.endsWith(".m4a") || u.endsWith(".aac") || u.endsWith(".ogg");
     }
 
     private String rowText(Option o) {

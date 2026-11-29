@@ -82,4 +82,11 @@
     <string name="diag_off">off</string>
     <string name="diag_yt">YouTube script: ran. Ad trap: %1$s. Ad configs removed: %2$d.</string>
     <string name="diag_yt_none">YouTube script: has not run on this page.</string>
+    <string name="download_audio">Download audio</string>
+    <string name="download_file">Download file</string>
+    <string name="download_started">Download started</string>
+    <string name="type_audio">Audio file</string>
+    <string name="type_video">Video file</string>
+    <string name="type_file">File</string>
+    <string name="save_to">Save to</string>
 </resources>
