@@ -77,4 +77,9 @@
     <string name="clear_site_data">Clear this site\'s data</string>
     <string name="clear_site_warning">This clears cookies and saved data for %1$s. You will be signed out of this site.</string>
     <string name="site_data_cleared">Site data cleared</string>
+    <string name="diag_cookies">Third-party cookies for this site: %1$s</string>
+    <string name="diag_on">on</string>
+    <string name="diag_off">off</string>
+    <string name="diag_yt">YouTube script: ran. Ad trap: %1$s. Ad configs removed: %2$d.</string>
+    <string name="diag_yt_none">YouTube script: has not run on this page.</string>
 </resources>

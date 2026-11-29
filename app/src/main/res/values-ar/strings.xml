@@ -77,4 +77,9 @@
     <string name="clear_site_data">مسح بيانات هذا الموقع</string>
     <string name="clear_site_warning">سيتم مسح الكوكيز والبيانات المحفوظة لـ %1$s. سيتم تسجيل خروجك من هذا الموقع.</string>
     <string name="site_data_cleared">تم مسح بيانات الموقع</string>
+    <string name="diag_cookies">كوكيز الأطراف الثالثة لهذا الموقع: %1$s</string>
+    <string name="diag_on">مفعلة</string>
+    <string name="diag_off">متوقفة</string>
+    <string name="diag_yt">سكربت يوتيوب: يعمل. مصيدة الإعلانات: %1$s. إعدادات إعلانات تمت إزالتها: %2$d.</string>
+    <string name="diag_yt_none">سكربت يوتيوب: لم يعمل في هذه الصفحة.</string>
 </resources>

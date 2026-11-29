@@ -26,13 +26,15 @@
         try { location.reload(); } catch (e) {}
     }
 
+    var diag = window.__bplusDiag = { ran: true, trap: 'off', stripped: 0 };
+
     var AD_FIELDS = ['adPlacements', 'adSlots', 'playerAds',
         'adBreakHeartbeatParams', 'adBreakParams'];
 
     function removeAdFields(o) {
         for (var i = 0; i < AD_FIELDS.length; i++) {
             if (o[AD_FIELDS[i]] !== undefined) {
-                try { delete o[AD_FIELDS[i]]; } catch (e) {}
+                try { delete o[AD_FIELDS[i]]; diag.stripped++; } catch (e) {}
             }
         }
     }
@@ -53,6 +55,7 @@
     // navigations, so every video opened after this script runs gets cleaned
     // the instant the site assigns the config - before the player reads it.
     var trapOn = !trapOff();
+    diag.trap = trapOn ? 'on' : 'off24h';
     if (trapOn) {
         try {
             var val = window.ytInitialPlayerResponse;

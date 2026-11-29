@@ -447,12 +447,41 @@ public class BrowserFragment extends Fragment {
     private void toggleAdBlockForSite() {
         final Tab t = tab();
         if (t == null || t.host.isEmpty() || getActivity() == null) return;
+        if (YtAdBlock.isYouTubeHost(t.host)) {
+            t.web.evaluateJavascript("JSON.stringify(window.__bplusDiag||null)",
+                    r -> showSiteDialog(t, r));
+        } else {
+            showSiteDialog(t, null);
+        }
+    }
+
+    private void showSiteDialog(final Tab t, String ytDiagJson) {
+        if (getActivity() == null) return;
         final boolean paused = Prefs.adblockDisabledFor(t.host);
-        String msg = getString(paused ? R.string.site_paused_state : R.string.site_active_state,
-                t.host, t.blockedCount);
+        StringBuilder msg = new StringBuilder(getString(
+                paused ? R.string.site_paused_state : R.string.site_active_state,
+                t.host, t.blockedCount));
+        msg.append("\n\n").append(getString(R.string.diag_cookies,
+                getString(paused ? R.string.diag_on : R.string.diag_off)));
+        if (YtAdBlock.isYouTubeHost(t.host)) {
+            String line = getString(R.string.diag_yt_none);
+            try {
+                String r = ytDiagJson == null ? "null" : ytDiagJson;
+                if (r.startsWith("\"") && r.endsWith("\"")) {
+                    r = r.substring(1, r.length() - 1).replace("\\\"", "\"");
+                }
+                if (!r.equals("null")) {
+                    org.json.JSONObject o = new org.json.JSONObject(r);
+                    line = getString(R.string.diag_yt,
+                            o.optString("trap", "?"), o.optInt("stripped", 0));
+                }
+            } catch (Exception ignored) {
+            }
+            msg.append("\n").append(line);
+        }
         new AlertDialog.Builder(getActivity())
                 .setTitle(t.host)
-                .setMessage(msg)
+                .setMessage(msg.toString())
                 .setPositiveButton(paused ? R.string.resume_blocking : R.string.pause_blocking,
                         (d, w) -> {
                             Prefs.setAdblockDisabledFor(t.host, !paused);
@@ -559,6 +588,11 @@ public class BrowserFragment extends Fragment {
             tab.host = safeHost(url);
             tab.pendingUrl = null;
             saveSession();
+            try {
+                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(
+                        view, Prefs.adblockDisabledFor(tab.host));
+            } catch (Exception ignored) {
+            }
             injectYt(view);
             if (isActive()) {
                 ui.post(() -> {
