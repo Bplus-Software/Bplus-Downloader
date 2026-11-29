@@ -1,0 +1,49 @@
+package com.bplus.downloader;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+public class Prefs {
+    private static final String NAME = "bplus_prefs";
+    private static SharedPreferences p;
+
+    public static synchronized void init(Context ctx) {
+        if (p == null) p = ctx.getApplicationContext().getSharedPreferences(NAME, Context.MODE_PRIVATE);
+    }
+
+    public static int concurrent() { return p.getInt("concurrent", 3); }
+    public static void concurrent(int v) { p.edit().putInt("concurrent", v).apply(); }
+
+    public static int parts() { return p.getInt("parts", 8); }
+    public static void parts(int v) { p.edit().putInt("parts", v).apply(); }
+
+    public static boolean wifiOnly() { return p.getBoolean("wifi_only", false); }
+    public static void wifiOnly(boolean v) { p.edit().putBoolean("wifi_only", v).apply(); }
+
+    /** bytes per second, 0 = unlimited */
+    public static long speedLimit() { return p.getLong("speed_limit", 0); }
+    public static void speedLimit(long v) { p.edit().putLong("speed_limit", v).apply(); }
+
+    public static boolean notifyProgress() { return p.getBoolean("notify", true); }
+    public static void notifyProgress(boolean v) { p.edit().putBoolean("notify", v).apply(); }
+
+    public static boolean adBlock() { return p.getBoolean("adblock", true); }
+    public static void adBlock(boolean v) { p.edit().putBoolean("adblock", v).apply(); }
+
+    public static boolean popupBlock() { return p.getBoolean("popupblock", true); }
+    public static void popupBlock(boolean v) { p.edit().putBoolean("popupblock", v).apply(); }
+
+    /** "", "ar" or "en"; empty = follow phone */
+    public static String language() { return p.getString("language", ""); }
+    public static void language(String v) { p.edit().putString("language", v).apply(); }
+
+    public static boolean autoUpdate() { return p.getBoolean("auto_update", true); }
+    public static void autoUpdate(boolean v) { p.edit().putBoolean("auto_update", v).apply(); }
+
+    public static boolean adblockDisabledFor(String host) {
+        return p.getBoolean("adblock_off_" + host, false);
+    }
+    public static void setAdblockDisabledFor(String host, boolean off) {
+        p.edit().putBoolean("adblock_off_" + host, off).apply();
+    }
+}

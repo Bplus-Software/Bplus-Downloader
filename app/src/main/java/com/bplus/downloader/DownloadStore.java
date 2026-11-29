@@ -1,0 +1,115 @@
+package com.bplus.downloader;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class DownloadStore extends SQLiteOpenHelper {
+
+    public static final String KIND_DIRECT = "direct";
+    public static final String KIND_HLS = "hls";
+
+    public static final String ST_QUEUED = "queued";
+    public static final String ST_RUNNING = "running";
+    public static final String ST_PAUSED = "paused";
+    public static final String ST_WAITING_WIFI = "waiting_wifi";
+    public static final String ST_DONE = "done";
+    public static final String ST_ERROR = "error";
+
+    public static class Item {
+        public String id;
+        public String url;
+        public String name;
+        public String kind;
+        public String state;
+        public long total;       // -1 unknown
+        public long downloaded;
+        public boolean resumable;
+        public String error;
+        public long createdAt;
+        // runtime only
+        public transient long speed;
+    }
+
+    private static DownloadStore instance;
+
+    public static synchronized DownloadStore get(Context ctx) {
+        if (instance == null) instance = new DownloadStore(ctx.getApplicationContext());
+        return instance;
+    }
+
+    private DownloadStore(Context ctx) {
+        super(ctx, "downloads.db", null, 1);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE downloads(" +
+                "id TEXT PRIMARY KEY, url TEXT, name TEXT, kind TEXT, state TEXT," +
+                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER)");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+    }
+
+    public synchronized void insert(Item it) {
+        ContentValues v = new ContentValues();
+        v.put("id", it.id);
+        v.put("url", it.url);
+        v.put("name", it.name);
+        v.put("kind", it.kind);
+        v.put("state", it.state);
+        v.put("total", it.total);
+        v.put("downloaded", it.downloaded);
+        v.put("resumable", it.resumable ? 1 : 0);
+        v.put("error", it.error);
+        v.put("created", it.createdAt);
+        getWritableDatabase().insertWithOnConflict("downloads", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public synchronized void update(Item it) {
+        insert(it); // same REPLACE semantics
+    }
+
+    public synchronized void delete(String id) {
+        getWritableDatabase().delete("downloads", "id=?", new String[]{id});
+    }
+
+    public synchronized Item get(String id) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT * FROM downloads WHERE id=?", new String[]{id})) {
+            if (c.moveToFirst()) return from(c);
+        }
+        return null;
+    }
+
+    public synchronized List<Item> list() {
+        List<Item> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT * FROM downloads ORDER BY created DESC", null)) {
+            while (c.moveToNext()) out.add(from(c));
+        }
+        return out;
+    }
+
+    private Item from(Cursor c) {
+        Item it = new Item();
+        it.id = c.getString(0);
+        it.url = c.getString(1);
+        it.name = c.getString(2);
+        it.kind = c.getString(3);
+        it.state = c.getString(4);
+        it.total = c.getLong(5);
+        it.downloaded = c.getLong(6);
+        it.resumable = c.getInt(7) == 1;
+        it.error = c.getString(8);
+        it.createdAt = c.getLong(9);
+        return it;
+    }
+}
