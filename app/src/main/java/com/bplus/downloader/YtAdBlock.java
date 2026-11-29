@@ -143,7 +143,9 @@ public class YtAdBlock {
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             String html = out.toString("UTF-8");
-            html = stripAdKeys(html);
+            // Ad fields in the initial config are cleaned by the in-page property
+            // trap instead of editing the HTML text, which could rewrite matching
+            // strings inside the site's own scripts and break the player.
             String injected = injectIntoHtml(html, snippet(ctx));
             byte[] bytes = injected.getBytes(StandardCharsets.UTF_8);
             WebResourceResponse resp = new WebResourceResponse("text/html", "utf-8",
