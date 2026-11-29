@@ -32,6 +32,7 @@ public class DownloadStore extends SQLiteOpenHelper {
         public boolean resumable;
         public String error;
         public long createdAt;
+        public String file;      // content:// uri or absolute path of the saved file
         // runtime only
         public transient long speed;
     }
@@ -44,14 +45,14 @@ public class DownloadStore extends SQLiteOpenHelper {
     }
 
     private DownloadStore(Context ctx) {
-        super(ctx, "downloads.db", null, 2);
+        super(ctx, "downloads.db", null, 3);
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE downloads(" +
                 "id TEXT PRIMARY KEY, url TEXT, name TEXT, kind TEXT, state TEXT," +
-                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER)");
+                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER, file TEXT)");
         createBrowseTables(db);
     }
 
@@ -65,6 +66,7 @@ public class DownloadStore extends SQLiteOpenHelper {
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createBrowseTables(db);
+        if (oldV < 3) db.execSQL("ALTER TABLE downloads ADD COLUMN file TEXT");
     }
 
     public synchronized void insert(Item it) {
@@ -79,6 +81,7 @@ public class DownloadStore extends SQLiteOpenHelper {
         v.put("resumable", it.resumable ? 1 : 0);
         v.put("error", it.error);
         v.put("created", it.createdAt);
+        v.put("file", it.file);
         getWritableDatabase().insertWithOnConflict("downloads", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
@@ -195,6 +198,8 @@ public class DownloadStore extends SQLiteOpenHelper {
         it.resumable = c.getInt(7) == 1;
         it.error = c.getString(8);
         it.createdAt = c.getLong(9);
+        int fi = c.getColumnIndex("file");
+        it.file = fi >= 0 ? c.getString(fi) : null;
         return it;
     }
 }

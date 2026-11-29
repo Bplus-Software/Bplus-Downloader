@@ -89,4 +89,20 @@
     <string name="type_video">ملف فيديو</string>
     <string name="type_file">ملف</string>
     <string name="save_to">الحفظ في</string>
+    <string name="clear_done">مسح المكتملة</string>
+    <string name="open_folder">فتح المجلد</string>
+    <string name="remove_from_list">إزالة من القائمة</string>
+    <string name="delete_file">حذف الملف</string>
+    <string name="delete_file_q">حذف الملف؟</string>
+    <string name="delete_file_msg">سيُحذف من جهازك نهائيًا.</string>
+    <string name="file_missing">الملف غير موجود</string>
+    <string name="no_app">مفيش تطبيق يفتح الملف ده</string>
+    <string name="clear_done_q">مسح المكتملة من القائمة؟</string>
+    <string name="clear_done_msg">الملفات تفضل على جهازك.</string>
+    <string name="sec_video">فيديو</string>
+    <string name="sec_audio">صوت</string>
+    <string name="sec_apps">تطبيقات</string>
+    <string name="sec_pdf">PDF</string>
+    <string name="sec_other">ملفات أخرى</string>
+    <string name="file_not_supported">بنحمل بس الروابط العادية</string>
 </resources>

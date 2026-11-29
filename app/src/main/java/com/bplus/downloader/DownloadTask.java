@@ -178,6 +178,7 @@ public class DownloadTask {
 
         cleanup(dir);
         item.downloaded = probe.length > 0 ? probe.length : item.downloaded;
+        item.file = Util.lastSaved.get();
         item.state = DownloadStore.ST_DONE;
         store.update(item);
         DownloadService.notifyChanged(ctx);
@@ -379,6 +380,7 @@ public class DownloadTask {
             copyToPublic(in, item.name, "video/mp2t");
         }
         cleanup(dir);
+        item.file = Util.lastSaved.get();
         item.state = DownloadStore.ST_DONE;
         store.update(item);
         DownloadService.notifyChanged(ctx);

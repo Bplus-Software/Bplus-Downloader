@@ -177,6 +177,23 @@ public class BrowserFragment extends Fragment {
         t.web.getSettings().setUserAgentString(DownloadTask.USER_AGENT);
         t.web.setWebViewClient(new Client(t));
         t.web.setWebChromeClient(new WebChromeClient());
+        t.web.setDownloadListener((u, ua, cd, mime, len) -> ui.post(() -> {
+            if (getActivity() == null || u == null) return;
+            String lu = u.toLowerCase(Locale.US);
+            if (!lu.startsWith("http://") && !lu.startsWith("https://")) {
+                Toast.makeText(getActivity(), R.string.file_not_supported, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Option o = new Option();
+            o.url = u;
+            o.kind = DownloadStore.KIND_DIRECT;
+            o.name = Util.guessFilename(u, cd);
+            o.label = o.name;
+            o.size = len > 0 ? len : -1;
+            List<Option> one = new ArrayList<>();
+            one.add(o);
+            openDownloadDialog(one);
+        }));
         tabs.add(t);
         switchTab(tabs.size() - 1);
         if (url != null) t.web.loadUrl(url);
@@ -713,6 +730,7 @@ public class BrowserFragment extends Fragment {
 
     private static class Option {
         String label;
+        String name;
         String url;
         String kind;   // direct | hls
         long size = -1;
@@ -735,16 +753,20 @@ public class BrowserFragment extends Fragment {
             } else {
                 o.kind = DownloadStore.KIND_DIRECT;
                 o.label = Util.guessFilename(u, null);
+                o.name = o.label;
             }
             options.add(o);
         }
+        openDownloadDialog(options);
+    }
 
+    private void openDownloadDialog(List<Option> options) {
 
         boolean allAudio = true, allVideo = true;
         for (Option o : options) {
-            boolean au = isAudioUrl(o.url);
-            if (!au) allAudio = false;
-            if (au) allVideo = false;
+            int ty = DownloadStore.KIND_HLS.equals(o.kind) ? Util.T_VIDEO : Util.typeOf(o.name);
+            if (ty != Util.T_AUDIO) allAudio = false;
+            if (ty != Util.T_VIDEO) allVideo = false;
         }
         int titleRes = allAudio ? R.string.download_audio
                 : allVideo ? R.string.download_video : R.string.download_file;
@@ -764,7 +786,7 @@ public class BrowserFragment extends Fragment {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView icon = new TextView(act);
-        icon.setText(allAudio ? "\u266A" : "\u25B6");
+        icon.setText(allAudio ? "\u266A" : allVideo ? "\u25B6" : "\u2193");
         icon.setTextColor(getResources().getColor(R.color.accent));
         icon.setTextSize(20);
         icon.setGravity(Gravity.CENTER);
@@ -804,7 +826,7 @@ public class BrowserFragment extends Fragment {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView folder = new TextView(act);
-        folder.setText(getString(R.string.save_to) + "  Downloads/B+");
+        folder.setText(getString(R.string.save_to) + "  Downloads/" + Util.FOLDER);
         folder.setTextColor(getResources().getColor(R.color.sub));
         folder.setTextSize(13);
         folder.setPadding(0, dp(12), 0, dp(14));
@@ -913,7 +935,7 @@ public class BrowserFragment extends Fragment {
             it.kind = o.kind;
             it.name = o.kind.equals(DownloadStore.KIND_HLS)
                     ? Util.ensureExt("video-" + it.id, ".ts")
-                    : Util.guessFilename(o.url, null);
+                    : (o.name != null ? o.name : Util.guessFilename(o.url, null));
             it.total = o.size;
             it.createdAt = System.currentTimeMillis();
             DownloadService.enqueue(act, it);
@@ -947,7 +969,7 @@ public class BrowserFragment extends Fragment {
                         } else if (pl.live) {
                             o.label = o.label + " (live)";
                         }
-                    } else {
+                    } else if (o.size <= 0) {
                         java.net.HttpURLConnection c = (java.net.HttpURLConnection)
                                 new java.net.URL(o.url).openConnection();
                         c.setRequestMethod("HEAD");

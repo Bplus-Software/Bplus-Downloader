@@ -15,6 +15,10 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+import android.graphics.Typeface;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,6 +30,7 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
     private boolean showFinished = false;
     private final Adapter adapter = new Adapter();
     private DownloadStore store;
+    private TextView btnClear;
 
     @Override
     public View onCreateView(LayoutInflater inf, ViewGroup c, Bundle b) {
@@ -45,8 +50,32 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
         v.findViewById(R.id.btnSettings).setOnClickListener(x ->
                 startActivity(new Intent(getActivity(), SettingsActivity.class)));
 
+        btnClear = v.findViewById(R.id.btnClearDone);
+        btnClear.setOnClickListener(x -> new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.clear_done_q)
+                .setMessage(R.string.clear_done_msg)
+                .setPositiveButton(R.string.clear_done, (d, w) -> {
+                    for (DownloadStore.Item it : store.list())
+                        if (DownloadStore.ST_DONE.equals(it.state)) store.delete(it.id);
+                    DownloadService.notifyChanged(getActivity());
+                    refresh();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show());
+
+        list.setOnItemClickListener((parent, view, pos, id) -> {
+            Object o = adapter.items.get(pos);
+            if (o instanceof DownloadStore.Item && DownloadStore.ST_DONE.equals(((DownloadStore.Item) o).state))
+                openItem((DownloadStore.Item) o);
+        });
         list.setOnItemLongClickListener((parent, view, pos, id) -> {
-            DownloadStore.Item it = adapter.items.get(pos);
+            Object o = adapter.items.get(pos);
+            if (!(o instanceof DownloadStore.Item)) return true;
+            DownloadStore.Item it = (DownloadStore.Item) o;
+            if (DownloadStore.ST_DONE.equals(it.state)) {
+                showDoneMenu(it);
+                return true;
+            }
             String[] actions = {
                     getString(R.string.resume), getString(R.string.pause), getString(R.string.delete)};
             new AlertDialog.Builder(getActivity())
@@ -104,7 +133,23 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                 totalSpeed += it.speed;
             }
         }
-        adapter.items = filtered;
+        List<Object> rows = new ArrayList<>();
+        if (showFinished) {
+            int[] order = {Util.T_VIDEO, Util.T_AUDIO, Util.T_APP, Util.T_PDF, Util.T_OTHER};
+            int[] titles = {R.string.sec_video, R.string.sec_audio, R.string.sec_apps,
+                    R.string.sec_pdf, R.string.sec_other};
+            for (int k = 0; k < order.length; k++) {
+                List<DownloadStore.Item> g = new ArrayList<>();
+                for (DownloadStore.Item it : filtered) if (Util.typeOf(it.name) == order[k]) g.add(it);
+                if (g.isEmpty()) continue;
+                rows.add(new Header(getString(titles[k]), g.size()));
+                rows.addAll(g);
+            }
+        } else {
+            rows.addAll(filtered);
+        }
+        adapter.items = rows;
+        btnClear.setVisibility(showFinished && !filtered.isEmpty() ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
         empty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
         if (anyRunning && !showFinished) {
@@ -115,18 +160,118 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
         }
     }
 
+    private static class Header {
+        final String title;
+        final int count;
+        Header(String t, int c) { title = t; count = c; }
+    }
+
+    private void openItem(DownloadStore.Item it) {
+        int r = Util.openFile(getActivity(), it);
+        if (r == 1) Toast.makeText(getActivity(), R.string.file_missing, Toast.LENGTH_SHORT).show();
+        else if (r == 2) Toast.makeText(getActivity(), R.string.no_app, Toast.LENGTH_SHORT).show();
+    }
+
+    private void showDoneMenu(DownloadStore.Item it) {
+        android.app.Activity act = getActivity();
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(12));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(getResources().getColor(R.color.card));
+        bg.setCornerRadii(new float[]{dp(24), dp(24), dp(24), dp(24), 0, 0, 0, 0});
+        root.setBackground(bg);
+        TextView title = new TextView(act);
+        title.setText(it.name);
+        title.setTextColor(getResources().getColor(R.color.text));
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        root.addView(title);
+        TextView sub = new TextView(act);
+        sub.setText(Util.formatBytes(it.downloaded));
+        sub.setTextColor(getResources().getColor(R.color.sub));
+        sub.setTextSize(13);
+        sub.setPadding(0, dp(2), 0, dp(10));
+        root.addView(sub);
+        View div = new View(act);
+        div.setBackgroundColor(getResources().getColor(R.color.border));
+        root.addView(div, new LinearLayout.LayoutParams(-1, dp(1)));
+        android.app.Dialog dlg = new android.app.Dialog(act);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dlg.setContentView(root);
+        int[] labels = {R.string.open, R.string.open_folder, R.string.remove_from_list, R.string.delete_file};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView row = new TextView(act);
+            row.setText(labels[i]);
+            row.setTextSize(17);
+            row.setTypeface(Typeface.DEFAULT_BOLD);
+            row.setTextColor(i == 3 ? getResources().getColor(R.color.red) : getResources().getColor(R.color.text));
+            row.setPadding(0, dp(16), 0, dp(16));
+            row.setOnClickListener(x -> {
+                dlg.dismiss();
+                if (idx == 0) openItem(it);
+                else if (idx == 1) Util.openFolder(act);
+                else if (idx == 2) DownloadService.action(act, DownloadService.ACTION_DELETE, it.id);
+                else confirmDelete(it);
+            });
+            root.addView(row, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+        dlg.show();
+        dlg.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlg.getWindow().setGravity(Gravity.BOTTOM);
+    }
+
+    private void confirmDelete(DownloadStore.Item it) {
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.delete_file_q)
+                .setMessage(it.name + "\n" + getString(R.string.delete_file_msg))
+                .setPositiveButton(R.string.delete, (d, w) -> {
+                    boolean gone = Util.deleteFile(getActivity(), it);
+                    if (!gone && Util.locate(getActivity(), it) != null) {
+                        Toast.makeText(getActivity(), R.string.state_error, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    DownloadService.action(getActivity(), DownloadService.ACTION_DELETE, it.id);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
     private class Adapter extends BaseAdapter {
-        List<DownloadStore.Item> items = new ArrayList<>();
+        List<Object> items = new ArrayList<>();
 
         @Override public int getCount() { return items.size(); }
         @Override public Object getItem(int i) { return items.get(i); }
         @Override public long getItemId(int i) { return i; }
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int i) { return items.get(i) instanceof Header ? 1 : 0; }
+        @Override public boolean isEnabled(int i) { return !(items.get(i) instanceof Header); }
 
         @Override
         public View getView(int i, View convert, ViewGroup parent) {
+            Object o = items.get(i);
+            if (o instanceof Header) {
+                Header h = (Header) o;
+                TextView tv = convert instanceof TextView ? (TextView) convert : new TextView(getActivity());
+                tv.setText(h.title + "  (" + h.count + ")");
+                tv.setTextColor(getResources().getColor(R.color.accent));
+                tv.setTextSize(15);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setPadding(dp(4), dp(12), dp(4), dp(4));
+                return tv;
+            }
             View v = convert != null ? convert : LayoutInflater.from(getActivity())
                     .inflate(R.layout.row_download, parent, false);
-            DownloadStore.Item it = items.get(i);
+            DownloadStore.Item it = (DownloadStore.Item) o;
+
 
             TextView name = v.findViewById(R.id.txtName);
             TextView status = v.findViewById(R.id.txtStatus);
@@ -137,6 +282,7 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
             int pct = it.total > 0 ? (int) (it.downloaded * 100 / it.total) : 0;
             bar.setProgress(pct);
             bar.setIndeterminate(it.total <= 0 && DownloadStore.ST_RUNNING.equals(it.state));
+            bar.setVisibility(DownloadStore.ST_DONE.equals(it.state) ? View.GONE : View.VISIBLE);
 
             StringBuilder sb = new StringBuilder();
             switch (it.state) {
@@ -171,8 +317,8 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                 action.setOnClickListener(x ->
                         DownloadService.action(getActivity(), DownloadService.ACTION_PAUSE, it.id));
             } else if (DownloadStore.ST_DONE.equals(it.state)) {
-                action.setImageResource(R.drawable.ic_check);
-                action.setOnClickListener(null);
+                action.setImageResource(R.drawable.ic_more);
+                action.setOnClickListener(x -> showDoneMenu(it));
             } else {
                 action.setImageResource(R.drawable.ic_play);
                 action.setOnClickListener(x ->

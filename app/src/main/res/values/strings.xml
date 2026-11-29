@@ -89,4 +89,20 @@
     <string name="type_video">Video file</string>
     <string name="type_file">File</string>
     <string name="save_to">Save to</string>
+    <string name="clear_done">Clear completed</string>
+    <string name="open_folder">Open folder</string>
+    <string name="remove_from_list">Remove from list</string>
+    <string name="delete_file">Delete file</string>
+    <string name="delete_file_q">Delete file?</string>
+    <string name="delete_file_msg">It will be deleted from your phone permanently.</string>
+    <string name="file_missing">File not found</string>
+    <string name="no_app">No app can open this file</string>
+    <string name="clear_done_q">Clear completed from the list?</string>
+    <string name="clear_done_msg">Files stay on your phone.</string>
+    <string name="sec_video">Video</string>
+    <string name="sec_audio">Audio</string>
+    <string name="sec_apps">Apps</string>
+    <string name="sec_pdf">PDF</string>
+    <string name="sec_other">Other files</string>
+    <string name="file_not_supported">Only normal web links can be downloaded</string>
 </resources>

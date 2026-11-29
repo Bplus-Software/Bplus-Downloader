@@ -72,7 +72,7 @@ public class SettingsActivity extends Activity {
         choiceRow(R.string.set_parts, String.valueOf(Prefs.parts()),
                 new String[]{"1", "2", "4", "8", "16"},
                 i -> Prefs.parts(new int[]{1, 2, 4, 8, 16}[i]));
-        valueRow(R.string.set_folder, "Downloads/B+", null);
+        valueRow(R.string.set_folder, "Downloads/" + Util.FOLDER, null);
         toggleRow(R.string.set_wifi_only, Prefs.wifiOnly(), Prefs::wifiOnly);
         String[] speedNames = {getString(R.string.unlimited), "512 KB/s", "1 MB/s", "2 MB/s", "5 MB/s"};
         long[] speedVals = {0, 512 * 1024, 1024 * 1024, 2 * 1024 * 1024, 5 * 1024 * 1024};
