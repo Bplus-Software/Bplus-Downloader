@@ -55,6 +55,19 @@ public class Prefs {
     public static int sessionActive() { return p.getInt("session_active", 0); }
     public static void sessionActive(int v) { p.edit().putInt("session_active", v).apply(); }
 
+    /** Hosts where blocking is paused by the user, sorted. */
+    public static java.util.List<String> pausedSites() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, ?> e : p.getAll().entrySet()) {
+            if (e.getKey().startsWith("adblock_off_") && Boolean.TRUE.equals(e.getValue())) {
+                out.add(e.getKey().substring("adblock_off_".length()));
+            }
+        }
+        java.util.Collections.sort(out);
+        return out;
+    }
+    public static void resumeSite(String host) { p.edit().remove("adblock_off_" + host).apply(); }
+
     public static boolean adblockDisabledFor(String host) {
         return p.getBoolean("adblock_off_" + host, false);
     }

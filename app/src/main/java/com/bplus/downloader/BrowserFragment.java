@@ -430,14 +430,24 @@ public class BrowserFragment extends Fragment {
     }
 
     private void toggleAdBlockForSite() {
-        Tab t = tab();
-        if (t == null || t.host.isEmpty()) return;
-        boolean nowOff = !Prefs.adblockDisabledFor(t.host);
-        Prefs.setAdblockDisabledFor(t.host, nowOff);
-        Toast.makeText(getActivity(),
-                nowOff ? R.string.adblock_off_site : R.string.adblock_on_site,
-                Toast.LENGTH_SHORT).show();
-        t.web.reload();
+        final Tab t = tab();
+        if (t == null || t.host.isEmpty() || getActivity() == null) return;
+        final boolean paused = Prefs.adblockDisabledFor(t.host);
+        String msg = getString(paused ? R.string.site_paused_state : R.string.site_active_state,
+                t.host, t.blockedCount);
+        new AlertDialog.Builder(getActivity())
+                .setTitle(t.host)
+                .setMessage(msg)
+                .setPositiveButton(paused ? R.string.resume_blocking : R.string.pause_blocking,
+                        (d, w) -> {
+                            Prefs.setAdblockDisabledFor(t.host, !paused);
+                            Toast.makeText(getActivity(),
+                                    paused ? R.string.adblock_on_site : R.string.adblock_off_site,
+                                    Toast.LENGTH_SHORT).show();
+                            t.web.reload();
+                        })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     // ---------------------------------------------------------- web client
@@ -470,7 +480,8 @@ public class BrowserFragment extends Fragment {
                     || url.startsWith("mailto:") || url.startsWith("market:")) {
                 return true;
             }
-            if (Prefs.popupBlock() && !req.hasGesture() && !req.isRedirect()) {
+            if (Prefs.popupBlock() && !Prefs.adblockDisabledFor(tab.host)
+                    && !req.hasGesture() && !req.isRedirect()) {
                 String newHost = safeHost(url);
                 if (!tab.host.isEmpty() && !newHost.isEmpty() && !newHost.equals(tab.host)) {
                     tab.blockedCount++;

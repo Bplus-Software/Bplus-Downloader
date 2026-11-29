@@ -67,4 +67,11 @@
     <string name="set_restore_tabs">Restore open tabs on start</string>
     <string name="long_press_delete">Long-press to delete</string>
     <string name="search_hint">Search</string>
+    <string name="pause_blocking">Pause blocking on this site</string>
+    <string name="resume_blocking">Turn blocking back on</string>
+    <string name="site_active_state">Blocking is on for %1$s. Blocked on this page: %2$d.</string>
+    <string name="site_paused_state">Blocking is paused for %1$s.</string>
+    <string name="set_paused_sites">Sites with blocking paused</string>
+    <string name="paused_sites_hint">Tap a site to turn blocking back on</string>
+    <string name="no_paused_sites">No paused sites</string>
 </resources>

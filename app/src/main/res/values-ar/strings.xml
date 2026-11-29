@@ -67,4 +67,11 @@
     <string name="set_restore_tabs">استرجاع التابات المفتوحة عند التشغيل</string>
     <string name="long_press_delete">اضغط مطولًا للحذف</string>
     <string name="search_hint">بحث</string>
+    <string name="pause_blocking">إيقاف الحظر لهذا الموقع</string>
+    <string name="resume_blocking">تشغيل الحظر مرة أخرى</string>
+    <string name="site_active_state">الحظر يعمل في %1$s. تم حظر %2$d في هذه الصفحة.</string>
+    <string name="site_paused_state">الحظر متوقف في %1$s.</string>
+    <string name="set_paused_sites">مواقع الحظر متوقف فيها</string>
+    <string name="paused_sites_hint">اضغط على موقع لتشغيل الحظر فيه</string>
+    <string name="no_paused_sites">لا توجد مواقع متوقفة</string>
 </resources>

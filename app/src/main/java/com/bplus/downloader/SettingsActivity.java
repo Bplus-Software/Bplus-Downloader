@@ -85,6 +85,7 @@ public class SettingsActivity extends Activity {
         toggleRow(R.string.set_adblock, Prefs.adBlock(), Prefs::adBlock);
         toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
+        valueRow(R.string.set_paused_sites, String.valueOf(Prefs.pausedSites().size()), v -> showPausedSites());
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
         toggleRow(R.string.set_restore_tabs, Prefs.restoreTabs(), Prefs::restoreTabs);
 
@@ -101,6 +102,23 @@ public class SettingsActivity extends Activity {
             Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
             UpdateChecker.checkNow(this);
         });
+    }
+
+    private void showPausedSites() {
+        final java.util.List<String> sites = Prefs.pausedSites();
+        if (sites.isEmpty()) {
+            Toast.makeText(this, R.string.no_paused_sites, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.paused_sites_hint)
+                .setItems(sites.toArray(new String[0]), (d, which) -> {
+                    Prefs.resumeSite(sites.get(which));
+                    Toast.makeText(this, R.string.adblock_on_site, Toast.LENGTH_SHORT).show();
+                    build();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void section(String name) {
