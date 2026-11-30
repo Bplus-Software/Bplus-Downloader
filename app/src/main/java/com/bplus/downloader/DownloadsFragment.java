@@ -45,8 +45,6 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
         list.setAdapter(adapter);
         tabActive.setOnClickListener(x -> selectTab(false));
         tabFinished.setOnClickListener(x -> selectTab(true));
-        selectTab(false);
-
         v.findViewById(R.id.btnSettings).setOnClickListener(x ->
                 startActivity(new Intent(getActivity(), SettingsActivity.class)));
 
@@ -62,6 +60,8 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show());
+
+        selectTab(false);
 
         list.setOnItemClickListener((parent, view, pos, id) -> {
             Object o = adapter.items.get(pos);
@@ -149,7 +149,7 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
             rows.addAll(filtered);
         }
         adapter.items = rows;
-        btnClear.setVisibility(showFinished && !filtered.isEmpty() ? View.VISIBLE : View.GONE);
+        if (btnClear != null) btnClear.setVisibility(showFinished && !filtered.isEmpty() ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
         empty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
         if (anyRunning && !showFinished) {
