@@ -75,6 +75,14 @@ public class Prefs {
         return u;
     }
 
+    public static boolean rulesAuto() { return p.getBoolean("rules_auto", true); }
+    public static void rulesAuto(boolean v) { p.edit().putBoolean("rules_auto", v).apply(); }
+    /** epoch millis of the last successful list download, 0 = never */
+    public static long rulesUpdated() { return p.getLong("rules_updated", 0); }
+    public static void rulesUpdated(long v) { p.edit().putLong("rules_updated", v).apply(); }
+    public static long rulesTried() { return p.getLong("rules_tried", 0); }
+    public static void rulesTried(long v) { p.edit().putLong("rules_tried", v).apply(); }
+
     /** Saved browser session: JSON array of tab URLs. */
     public static String sessionTabs() { return p.getString("session_tabs", "[]"); }
     public static void sessionTabs(String json) { p.edit().putString("session_tabs", json).apply(); }

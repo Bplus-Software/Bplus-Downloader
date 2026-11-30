@@ -9,6 +9,9 @@
 (function () {
     'use strict';
     if (window.__bplusYt) return;
+    // native bridge: respects the per-site pause and the YouTube blocker switch
+    var CFG = window.__bplusCfg;
+    try { if (CFG && !CFG.ytOn(location.hostname)) return; } catch (e) {}
     window.__bplusYt = true;
 
     var TRAP_KEY = 'bplusTrapOffUntil';
@@ -26,10 +29,16 @@
         try { location.reload(); } catch (e) {}
     }
 
-    var diag = window.__bplusDiag = { ran: true, trap: 'off', stripped: 0 };
+    var diag = window.__bplusDiag = { ran: true, trap: 'off', stripped: 0, fetchStripped: 0, docStart: !!window.__bplusDocStart };
 
     var AD_FIELDS = ['adPlacements', 'adSlots', 'playerAds',
         'adBreakHeartbeatParams', 'adBreakParams'];
+    var RULES = null;
+    try { RULES = CFG ? JSON.parse(CFG.yt()) : null; } catch (e) {}
+    try {
+        if (RULES && RULES.fields && RULES.fields.length) AD_FIELDS = RULES.fields.slice(0, 30);
+    } catch (e) {}
+    diag.rules = RULES && RULES.version ? RULES.version : 0;
 
     function removeAdFields(o) {
         for (var i = 0; i < AD_FIELDS.length; i++) {
@@ -96,6 +105,52 @@
         }, 1000);
     }
 
+    // Layer 1b: prune ad fields from the player API response the site fetches
+    // itself. Strict: only a JSON response that looks like a player response is
+    // touched, and only when an ad field is actually present. Anything else is
+    // returned exactly as received.
+    function isPlayerJson(o) {
+        return !!o && typeof o === 'object' && !Array.isArray(o)
+            && !!(o.videoDetails || o.streamingData || o.playabilityStatus);
+    }
+    var PLAYER_URL = /\/youtubei\/v1\/player(\?|$)/;
+    window.__bplusPrune = function (o) {
+        var n = 0;
+        if (!isPlayerJson(o)) return 0;
+        for (var i = 0; i < AD_FIELDS.length; i++) {
+            if (o[AD_FIELDS[i]] !== undefined) { try { delete o[AD_FIELDS[i]]; n++; } catch (e) {} }
+        }
+        return n;
+    };
+    if (trapOn && typeof window.fetch === 'function' && typeof Response === 'function') {
+        try {
+            var origFetch = window.fetch;
+            window.fetch = function (input, init) {
+                var p = origFetch.apply(this, arguments);
+                var url = '';
+                try { url = typeof input === 'string' ? input : ((input && input.url) || ''); } catch (e) {}
+                if (!PLAYER_URL.test(url)) return p;
+                return p.then(function (res) {
+                    try {
+                        if (!res || !res.ok) return res;
+                        var ct = (res.headers && res.headers.get('content-type')) || '';
+                        if (ct.indexOf('json') < 0) return res;
+                        return res.clone().text().then(function (t) {
+                            try {
+                                var o = JSON.parse(t);
+                                var n = window.__bplusPrune(o);
+                                if (!n) return res;
+                                diag.fetchStripped += n;
+                                return new Response(JSON.stringify(o),
+                                    { status: res.status, statusText: res.statusText, headers: res.headers });
+                            } catch (e) { return res; }
+                        }, function () { return res; });
+                    } catch (e) { return res; }
+                });
+            };
+        } catch (e) {}
+    }
+
     // Layer 2: cosmetic hiding (player-safe).
     var AD_SEL = [
         '.ytp-ad-module', '.ytp-ad-overlay-container', '.ytp-ad-text-overlay',
@@ -107,6 +162,8 @@
         'ytd-in-feed-ad-layout-renderer', 'ytd-companion-slot-renderer',
         'ytd-banner-promo-renderer', 'masthead-ad', '#player-ads', '.ytd-ad-slot-renderer'
     ];
+
+    try { if (RULES && RULES.selectors && RULES.selectors.length) AD_SEL = RULES.selectors.slice(0, 300); } catch (e) {}
 
     var CARD_SEL = 'ytm-video-with-context-renderer, ytm-item-section-renderer,'
             + ' ytm-rich-item-renderer, ytm-promoted-video-renderer,'

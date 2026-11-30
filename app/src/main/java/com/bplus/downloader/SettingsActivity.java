@@ -85,6 +85,7 @@ public class SettingsActivity extends Activity {
         section(getString(R.string.sec_browser));
         toggleRow(R.string.set_adblock, Prefs.adBlock(), Prefs::adBlock);
         toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
+        toggleRow(R.string.set_rules_auto, Prefs.rulesAuto(), Prefs::rulesAuto);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
         valueRow(R.string.set_paused_sites, String.valueOf(Prefs.pausedSites().size()), v -> showPausedSites());
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);

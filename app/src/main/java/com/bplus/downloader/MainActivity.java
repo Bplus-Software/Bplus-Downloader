@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         Prefs.init(this);
         AdBlocker.load(this);
+        RulesStore.loadAsync(this);
+        RulesStore.maybeUpdate(this);
         setContentView(R.layout.activity_main);
 
         browserFragment = new BrowserFragment();

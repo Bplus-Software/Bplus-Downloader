@@ -223,6 +223,7 @@ public class BrowserFragment extends Fragment {
         t.web.getSettings().setBuiltInZoomControls(false);
         t.web.getSettings().setUserAgentString(DownloadTask.USER_AGENT);
         t.web.setWebViewClient(new Client(t));
+        installBlocker(t.web);
         t.web.setWebChromeClient(new WebChromeClient());
         t.web.setDownloadListener((u, ua, cd, mime, len) -> ui.post(() -> {
             if (getActivity() == null || u == null) return;
@@ -244,6 +245,65 @@ public class BrowserFragment extends Fragment {
         tabs.add(t);
         switchTab(tabs.size() - 1);
         if (url != null) t.web.loadUrl(url);
+    }
+
+    /** Native bridge read by the page scripts: pause state, selectors and YouTube rules. */
+    private static class Bridge {
+        @android.webkit.JavascriptInterface
+        public boolean on(String host) {
+            String h = host == null ? "" : host.toLowerCase(Locale.US);
+            return Prefs.adBlock() && !Prefs.adblockDisabledFor(h);
+        }
+
+        @android.webkit.JavascriptInterface
+        public boolean ytOn(String host) { return on(host) && Prefs.ytBlock(); }
+
+        @android.webkit.JavascriptInterface
+        public String cosmetic(String host) {
+            try {
+                return new org.json.JSONArray(FilterEngine.get().selectorsFor(host)).toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public String yt() {
+            try {
+                RulesStore.Yt y = RulesStore.yt();
+                if (y == null) return "{}";
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("version", y.version);
+                o.put("fields", new org.json.JSONArray(y.fields));
+                o.put("selectors", new org.json.JSONArray(y.selectors));
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+    }
+
+    /** Scripts that run before the page's own scripts when the WebView supports it. */
+    private void installBlocker(WebView web) {
+        try {
+            web.addJavascriptInterface(new Bridge(), "__bplusCfg");
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(
+                    androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                java.util.Set<String> all = new java.util.HashSet<>();
+                all.add("*");
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web,
+                        YtAdBlock.cosmeticScript(getActivity()), all);
+                java.util.Set<String> yt = new java.util.HashSet<>();
+                yt.add("https://m.youtube.com");
+                yt.add("https://www.youtube.com");
+                yt.add("https://youtube.com");
+                yt.add("https://music.youtube.com");
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web,
+                        "window.__bplusDocStart=true;" + YtAdBlock.script(getActivity()), yt);
+            }
+        } catch (Throwable ignored) {
+            // fall back to the late injection below
+        }
     }
 
     private void switchTab(int index) {
@@ -519,6 +579,17 @@ public class BrowserFragment extends Fragment {
         }
     }
 
+    /** One status line: when the lists were last downloaded and how many rules are active. */
+    private String rulesLine() {
+        long when = Prefs.rulesUpdated();
+        FilterEngine e = FilterEngine.get();
+        String date = when == 0 ? getString(R.string.rules_never)
+                : java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                java.text.DateFormat.SHORT).format(new java.util.Date(when));
+        return "\u200b" + getString(R.string.rules_line, date,
+                e.networkRuleCount() + e.cosmeticRuleCount());
+    }
+
     private void showSiteDialog(final Tab t, String ytDiagJson) {
         if (getActivity() == null) return;
         final boolean paused = Prefs.adblockDisabledFor(t.host);
@@ -537,15 +608,47 @@ public class BrowserFragment extends Fragment {
                 if (!r.equals("null")) {
                     org.json.JSONObject o = new org.json.JSONObject(r);
                     line = getString(R.string.diag_yt,
-                            o.optString("trap", "?"), o.optInt("stripped", 0));
+                            o.optString("trap", "?"), o.optInt("stripped", 0) + o.optInt("fetchStripped", 0))
+                            + " " + getString(R.string.diag_yt2, o.optBoolean("docStart") ? "yes" : "no",
+                            o.optInt("rules", 0));
                 }
             } catch (Exception ignored) {
             }
             msg.append("\n").append(line);
         }
+        msg.append("\n").append(rulesLine());
+        final android.widget.LinearLayout box = new android.widget.LinearLayout(getActivity());
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        final int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        final TextView info = new TextView(getActivity());
+        info.setText(msg.toString());
+        info.setTextSize(14);
+        info.setTextColor(0xFFF0F2F5);
+        box.addView(info);
+        final TextView rulesBtn = new TextView(getActivity());
+        rulesBtn.setText(R.string.rules_update_now);
+        rulesBtn.setTextColor(0xFF2F7DFF);
+        rulesBtn.setTextSize(14);
+        rulesBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        rulesBtn.setPadding(0, pad / 2, 0, pad / 2);
+        rulesBtn.setOnClickListener(x -> {
+            rulesBtn.setText(R.string.rules_updating);
+            rulesBtn.setEnabled(false);
+            RulesStore.updateAsync(getActivity(), ok -> ui.post(() -> {
+                if (getActivity() == null) return;
+                rulesBtn.setText(R.string.rules_update_now);
+                rulesBtn.setEnabled(true);
+                info.setText(info.getText().toString().replaceAll("(?s)\n[^\n]*\u200b[^\n]*$", "")
+                        + "\n" + rulesLine());
+                Toast.makeText(getActivity(), ok ? R.string.rules_updated_ok : R.string.rules_updated_fail,
+                        Toast.LENGTH_SHORT).show();
+            }));
+        });
+        box.addView(rulesBtn);
         new AlertDialog.Builder(getActivity())
                 .setTitle(t.host)
-                .setMessage(msg.toString())
+                .setView(box)
                 .setPositiveButton(paused ? R.string.resume_blocking : R.string.pause_blocking,
                         (d, w) -> {
                             Prefs.setAdblockDisabledFor(t.host, !paused);
@@ -618,6 +721,13 @@ public class BrowserFragment extends Fragment {
             // paused site: nothing is intercepted for this page, including
             // third-party requests the page makes (its own detection probes)
             if (!Prefs.adblockDisabledFor(tab.host) && AdBlocker.isBlocked(url)) {
+                tab.blockedCount++;
+                updateBadge(tab);
+                return AdBlocker.emptyResponse();
+            }
+            // filter-list rules (EasyList-style); never for the page itself
+            if (Prefs.adBlock() && !req.isForMainFrame() && !Prefs.adblockDisabledFor(tab.host)
+                    && FilterEngine.get().shouldBlock(url, tab.host)) {
                 tab.blockedCount++;
                 updateBadge(tab);
                 return AdBlocker.emptyResponse();

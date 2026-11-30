@@ -77,6 +77,14 @@ public class YtAdBlock {
         return "<style>" + css + "</style><script>" + js + "</script>";
     }
 
+    private static String cosJs;
+
+    /** Cosmetic-filter script (all sites, document start). */
+    public static synchronized String cosmeticScript(Context ctx) {
+        if (cosJs == null) cosJs = readAsset(ctx, "cosmetic.js");
+        return cosJs;
+    }
+
     /** Script only (for evaluateJavascript after load, e.g. SPA navigations). */
     public static String script(Context ctx) {
         loadAssets(ctx);

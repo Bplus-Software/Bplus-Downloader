@@ -135,4 +135,13 @@
     <string name="about_d_share">مشاركة الملفات بدون إنترنت</string>
     <string name="about_d_tweaks">تنظيف وتحسين ويندوز</string>
     <string name="about_d_cad">أدوات أوتوكاد وCivil 3D</string>
+    <string name="rules_update_now">حدّث القواعد الآن</string>
+    <string name="rules_updating">جارٍ التحديث…</string>
+    <string name="rules_updated_ok">تم تحديث القواعد</string>
+    <string name="rules_updated_fail">تعذر تحديث القواعد. تحقق من الاتصال.</string>
+    <string name="rules_never">لم يتم بعد</string>
+    <string name="rules_line">آخر تحديث للقواعد: %1$s · %2$d قاعدة</string>
+    <string name="diag_yt2">البدء المبكر: %1$s. قواعدنا v%2$d.</string>
+    <string name="set_rules_auto">تحديث قوائم الحظر تلقائيًا (يوميًا)</string>
+    <string name="about_lists_credit">قوائم الحظر: EasyList و EasyPrivacy من The EasyList authors (https://easylist.to/)، بترخيص GPLv3 أو CC BY-SA 3.0. تُحمَّل على هاتفك من easylist.to وليست جزءًا من التطبيق.</string>
 </resources>

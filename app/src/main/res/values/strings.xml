@@ -135,4 +135,13 @@
     <string name="about_d_share">Share files without internet</string>
     <string name="about_d_tweaks">Windows cleanup and tuning</string>
     <string name="about_d_cad">AutoCAD and Civil 3D tools</string>
+    <string name="rules_update_now">Update rules now</string>
+    <string name="rules_updating">Updating…</string>
+    <string name="rules_updated_ok">Rules updated</string>
+    <string name="rules_updated_fail">Could not update rules. Check the connection.</string>
+    <string name="rules_never">not yet</string>
+    <string name="rules_line">Rules updated: %1$s · %2$d rules</string>
+    <string name="diag_yt2">Early start: %1$s. Our rules v%2$d.</string>
+    <string name="set_rules_auto">Update block lists automatically (daily)</string>
+    <string name="about_lists_credit">Block lists: EasyList and EasyPrivacy by The EasyList authors (https://easylist.to/), licensed GPLv3 or CC BY-SA 3.0. They are downloaded on your phone from easylist.to and are not part of this app.</string>
 </resources>

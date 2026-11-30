@@ -136,6 +136,11 @@ public class AboutActivity extends Activity {
             btns.addView(bt, lp);
         }
         root.addView(btns);
+
+        // filter list credit (lists are downloaded on the device, not bundled)
+        TextView credit = text(getString(R.string.about_lists_credit), 0xFF969CA4, 12, false);
+        credit.setPadding(dp(8), dp(18), dp(8), 0);
+        root.addView(credit);
     }
 
     private void open(String url) {

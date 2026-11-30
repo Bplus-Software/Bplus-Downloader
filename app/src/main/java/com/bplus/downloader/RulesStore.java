@@ -1,0 +1,244 @@
+package com.bplus.downloader;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Filter lists and our small YouTube rules file. Lists (EasyList, EasyPrivacy by
+ * "The EasyList authors", https://easylist.to/, GPLv3 / CC BY-SA 3.0) are downloaded
+ * on the device from their official addresses and are NOT bundled. Downloaded
+ * files are data only; they are validated and the last good copy is kept.
+ */
+public class RulesStore {
+
+    static final String EASYLIST = "https://easylist.to/easylist/easylist.txt";
+    static final String EASYPRIVACY = "https://easylist.to/easylist/easyprivacy.txt";
+    static final String BPLUS_RULES =
+            "https://raw.githubusercontent.com/Bplus-Software/Bplus-Downloader/main/rules/bplus-rules.json";
+    static final long DAY = 24L * 60 * 60 * 1000;
+
+    /** Our own rules (YouTube ad fields and selectors). Validated; defaults are in the asset. */
+    public static class Yt {
+        public int version;
+        public List<String> fields = new ArrayList<>();
+        public List<String> selectors = new ArrayList<>();
+        public List<String> filters = new ArrayList<>();
+    }
+
+    private static volatile Yt yt;
+    private static volatile boolean updating;
+    private static volatile String lastError = "";
+
+    public static Yt yt() { return yt; }
+    public static String lastError() { return lastError; }
+    public static boolean isUpdating() { return updating; }
+
+    private static File dir(Context c) {
+        File d = new File(c.getFilesDir(), "rules");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    // ---------------------------------------------------------------- pure validation
+
+    private static final Pattern FIELD = Pattern.compile("[A-Za-z0-9_]{1,40}");
+
+    /** Pure: returns null when the JSON is not an acceptable rules file. */
+    static Yt parseRules(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            Yt y = new Yt();
+            y.version = o.getInt("version");
+            JSONArray f = o.getJSONArray("ytAdFields");
+            if (f.length() == 0 || f.length() > 30) return null;
+            for (int i = 0; i < f.length(); i++) {
+                String s = f.getString(i);
+                if (!FIELD.matcher(s).matches()) return null;
+                y.fields.add(s);
+            }
+            JSONArray sel = o.getJSONArray("ytSelectors");
+            if (sel.length() > 300) return null;
+            for (int i = 0; i < sel.length(); i++) {
+                String s = sel.getString(i);
+                if (s.length() > 200 || s.contains("{") || s.contains("}") || s.contains(";")) return null;
+                y.selectors.add(s);
+            }
+            JSONArray fl = o.optJSONArray("filters");
+            if (fl != null) {
+                if (fl.length() > 1000) return null;
+                for (int i = 0; i < fl.length(); i++) {
+                    String s = fl.getString(i);
+                    if (s.length() > 300) return null;
+                    y.filters.add(s);
+                }
+            }
+            return y;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Pure: a downloaded list must look like a filter list of sensible size. */
+    static boolean looksLikeList(byte[] data) {
+        if (data == null || data.length < 100_000 || data.length > 20_000_000) return false;
+        String head = new String(data, 0, Math.min(200, data.length), StandardCharsets.UTF_8);
+        return head.startsWith("[Adblock") || head.contains("! Title:");
+    }
+
+    // ---------------------------------------------------------------- loading
+
+    /** Builds the engine from the stored lists and our rules. Safe to call from a background thread. */
+    public static void load(Context ctx) {
+        try {
+            Yt y = null;
+            File mine = new File(dir(ctx), "bplus-rules.json");
+            if (mine.exists()) y = parseRules(readFile(mine));
+            if (y == null) y = parseRules(readAsset(ctx, "rules_builtin.json"));
+            if (y == null) {
+                y = new Yt();
+                y.fields.add("adPlacements");
+            }
+            yt = y;
+            FilterEngine e = new FilterEngine();
+            for (String name : new String[]{"easylist.txt", "easyprivacy.txt"}) {
+                File f = new File(dir(ctx), name);
+                if (!f.exists()) continue;
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                        new FileInputStream(f), StandardCharsets.UTF_8))) {
+                    e.addLines(r);
+                }
+            }
+            for (String l : y.filters) e.addLine(l);
+            FilterEngine.set(e);
+        } catch (Throwable t) {
+            lastError = String.valueOf(t.getMessage());
+        }
+    }
+
+    public static void loadAsync(Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        new Thread(() -> load(app), "rules-load").start();
+    }
+
+    // ---------------------------------------------------------------- updating
+
+    /** Daily check; does nothing when disabled or tried within the last day. */
+    public static void maybeUpdate(Context ctx) {
+        if (!Prefs.rulesAuto()) return;
+        if (System.currentTimeMillis() - Prefs.rulesTried() < DAY) return;
+        updateAsync(ctx, null);
+    }
+
+    public interface Done { void done(boolean ok); }
+
+    public static synchronized void updateAsync(Context ctx, Done cb) {
+        if (updating) return;
+        updating = true;
+        final Context app = ctx.getApplicationContext();
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                Prefs.rulesTried(System.currentTimeMillis());
+                ok = updateNow(app);
+            } catch (Throwable t) {
+                lastError = String.valueOf(t.getMessage());
+            } finally {
+                updating = false;
+            }
+            if (ok) {
+                Prefs.rulesUpdated(System.currentTimeMillis());
+                load(app);
+            }
+            if (cb != null) cb.done(ok);
+        }, "rules-update").start();
+    }
+
+    private static boolean updateNow(Context ctx) throws Exception {
+        boolean any = false;
+        lastError = "";
+        byte[] el = fetch(EASYLIST);
+        if (looksLikeList(el)) { replace(ctx, "easylist.txt", el); any = true; }
+        else lastError = "easylist rejected";
+        byte[] ep = fetch(EASYPRIVACY);
+        if (looksLikeList(ep)) { replace(ctx, "easyprivacy.txt", ep); any = true; }
+        try {
+            byte[] mine = fetch(BPLUS_RULES);
+            if (mine != null) {
+                Yt y = parseRules(new String(mine, StandardCharsets.UTF_8));
+                Yt cur = yt;
+                if (y != null && (cur == null || y.version >= cur.version)) {
+                    replace(ctx, "bplus-rules.json", mine);
+                    any = true;
+                }
+            }
+        } catch (Exception ignored) {
+            // our rules file is optional
+        }
+        return any;
+    }
+
+    private static void replace(Context ctx, String name, byte[] data) throws Exception {
+        File tmp = new File(dir(ctx), name + ".tmp");
+        try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(data); }
+        File dst = new File(dir(ctx), name);
+        if (!tmp.renameTo(dst)) {
+            dst.delete();
+            if (!tmp.renameTo(dst)) throw new Exception("rename failed");
+        }
+    }
+
+    private static byte[] fetch(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", "bplus-downloader");
+        try {
+            if (c.getResponseCode() != 200) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    if (out.size() > 20_000_000) return null;
+                }
+            }
+            return out.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String readFile(File f) throws Exception {
+        try (InputStream in = new FileInputStream(f)) { return readAll(in); }
+    }
+
+    private static String readAsset(Context ctx, String name) {
+        try (InputStream in = ctx.getAssets().open(name)) { return readAll(in); }
+        catch (Exception e) { return ""; }
+    }
+
+    private static String readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        return out.toString("UTF-8");
+    }
+}
