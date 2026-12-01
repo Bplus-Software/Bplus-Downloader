@@ -261,7 +261,8 @@ public class BrowserFragment extends Fragment {
         @android.webkit.JavascriptInterface
         public String cosmetic(String host) {
             try {
-                return new org.json.JSONArray(FilterEngine.get().selectorsFor(host)).toString();
+                return new org.json.JSONArray(FilterEngine.selectorsFrom(host, true, Prefs.shieldTrackers(),
+                        Prefs.shieldCookies(), Prefs.shieldAnnoy())).toString();
             } catch (Exception e) {
                 return "[]";
             }
@@ -582,12 +583,12 @@ public class BrowserFragment extends Fragment {
     /** One status line: when the lists were last downloaded and how many rules are active. */
     private String rulesLine() {
         long when = Prefs.rulesUpdated();
-        FilterEngine e = FilterEngine.get();
+        int total = FilterEngine.totalRules();
         String date = when == 0 ? getString(R.string.rules_never)
                 : java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
                 java.text.DateFormat.SHORT).format(new java.util.Date(when));
         return "\u200b" + getString(R.string.rules_line, date,
-                e.networkRuleCount() + e.cosmeticRuleCount());
+                total);
     }
 
     private void showSiteDialog(final Tab t, String ytDiagJson) {
@@ -726,11 +727,16 @@ public class BrowserFragment extends Fragment {
                 return AdBlocker.emptyResponse();
             }
             // filter-list rules (EasyList-style); never for the page itself
-            if (Prefs.adBlock() && !req.isForMainFrame() && !Prefs.adblockDisabledFor(tab.host)
-                    && FilterEngine.get().shouldBlock(url, tab.host)) {
-                tab.blockedCount++;
-                updateBadge(tab);
-                return AdBlocker.emptyResponse();
+            if (Prefs.adBlock() && !req.isForMainFrame() && !Prefs.adblockDisabledFor(tab.host)) {
+                java.util.Map<String, String> hd = req.getRequestHeaders();
+                int type = FilterEngine.typeOf(url, hd == null ? null : hd.get("Accept"),
+                        hd == null ? null : hd.get("X-Requested-With"), false);
+                if (FilterEngine.blockedBy(url, tab.host, type, true, Prefs.shieldTrackers(),
+                        Prefs.shieldCookies(), Prefs.shieldAnnoy())) {
+                    tab.blockedCount++;
+                    updateBadge(tab);
+                    return AdBlocker.standIn(type);
+                }
             }
             return null;
         }

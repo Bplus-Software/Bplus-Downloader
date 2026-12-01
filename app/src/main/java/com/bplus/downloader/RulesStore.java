@@ -29,6 +29,8 @@ public class RulesStore {
 
     static final String EASYLIST = "https://easylist.to/easylist/easylist.txt";
     static final String EASYPRIVACY = "https://easylist.to/easylist/easyprivacy.txt";
+    static final String COOKIES = "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt";
+    static final String ANNOY = "https://secure.fanboy.co.nz/fanboy-annoyance.txt";
     static final String BPLUS_RULES =
             "https://raw.githubusercontent.com/Bplus-Software/Bplus-Downloader/main/rules/bplus-rules.json";
     static final long DAY = 24L * 60 * 60 * 1000;
@@ -115,20 +117,35 @@ public class RulesStore {
                 y.fields.add("adPlacements");
             }
             yt = y;
-            FilterEngine e = new FilterEngine();
-            for (String name : new String[]{"easylist.txt", "easyprivacy.txt"}) {
-                File f = new File(dir(ctx), name);
-                if (!f.exists()) continue;
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                        new FileInputStream(f), StandardCharsets.UTF_8))) {
-                    e.addLines(r);
-                }
-            }
-            for (String l : y.filters) e.addLine(l);
-            FilterEngine.set(e);
+            FilterEngine ads = engineFrom(ctx, "easylist.txt");
+            for (String l : y.filters) ads.addLine(l);
+            FilterEngine privacy = engineFrom(ctx, "easyprivacy.txt");
+            FilterEngine cookies = Prefs.shieldCookies() ? engineFrom(ctx, "cookies.txt") : new FilterEngine();
+            FilterEngine annoy = Prefs.shieldAnnoy() ? engineFrom(ctx, "annoyances.txt") : new FilterEngine();
+            FilterEngine.setLists(ads, privacy, cookies, annoy);
         } catch (Throwable t) {
             lastError = String.valueOf(t.getMessage());
         }
+    }
+
+    private static FilterEngine engineFrom(Context ctx, String name) {
+        FilterEngine e = new FilterEngine();
+        File f = new File(dir(ctx), name);
+        if (!f.exists()) return e;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new FileInputStream(f), StandardCharsets.UTF_8))) {
+            e.addLines(r);
+        } catch (Exception ignored) {
+            // a bad file leaves this list empty; the others still work
+        }
+        return e;
+    }
+
+    /** After a switch changes: fetch a list that is on but missing, then rebuild. */
+    public static void refreshForPrefs(Context ctx) {
+        boolean missing = (Prefs.shieldCookies() && !new File(dir(ctx), "cookies.txt").exists())
+                || (Prefs.shieldAnnoy() && !new File(dir(ctx), "annoyances.txt").exists());
+        if (missing && !updating) updateAsync(ctx, null); else loadAsync(ctx);
     }
 
     public static void loadAsync(Context ctx) {
@@ -177,6 +194,14 @@ public class RulesStore {
         else lastError = "easylist rejected";
         byte[] ep = fetch(EASYPRIVACY);
         if (looksLikeList(ep)) { replace(ctx, "easyprivacy.txt", ep); any = true; }
+        if (Prefs.shieldCookies()) {
+            byte[] ck = fetch(COOKIES);
+            if (looksLikeList(ck)) { replace(ctx, "cookies.txt", ck); any = true; }
+        }
+        if (Prefs.shieldAnnoy()) {
+            byte[] an = fetch(ANNOY);
+            if (looksLikeList(an)) { replace(ctx, "annoyances.txt", an); any = true; }
+        }
         try {
             byte[] mine = fetch(BPLUS_RULES);
             if (mine != null) {

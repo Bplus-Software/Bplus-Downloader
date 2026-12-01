@@ -30,6 +30,13 @@ public class Prefs {
     public static boolean adBlock() { return p.getBoolean("adblock", true); }
     public static void adBlock(boolean v) { p.edit().putBoolean("adblock", v).apply(); }
 
+    public static boolean shieldTrackers() { return p.getBoolean("shield_trackers", true); }
+    public static void shieldTrackers(boolean v) { p.edit().putBoolean("shield_trackers", v).apply(); }
+    public static boolean shieldCookies() { return p.getBoolean("shield_cookies", true); }
+    public static void shieldCookies(boolean v) { p.edit().putBoolean("shield_cookies", v).apply(); }
+    public static boolean shieldAnnoy() { return p.getBoolean("shield_annoy", false); }
+    public static void shieldAnnoy(boolean v) { p.edit().putBoolean("shield_annoy", v).apply(); }
+
     public static boolean popupBlock() { return p.getBoolean("popupblock", true); }
     public static void popupBlock(boolean v) { p.edit().putBoolean("popupblock", v).apply(); }
 

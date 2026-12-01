@@ -85,11 +85,21 @@ public class SettingsActivity extends Activity {
         section(getString(R.string.sec_browser));
         toggleRow(R.string.set_adblock, Prefs.adBlock(), Prefs::adBlock);
         toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
-        toggleRow(R.string.set_rules_auto, Prefs.rulesAuto(), Prefs::rulesAuto);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
-        valueRow(R.string.set_paused_sites, String.valueOf(Prefs.pausedSites().size()), v -> showPausedSites());
+        toggleRow(R.string.set_trackers, Prefs.shieldTrackers(), on -> { Prefs.shieldTrackers(on); RulesStore.refreshForPrefs(this); });
+        toggleRow(R.string.set_cookie_notices, Prefs.shieldCookies(), on -> { Prefs.shieldCookies(on); RulesStore.refreshForPrefs(this); });
+        toggleRow(R.string.set_annoyances, Prefs.shieldAnnoy(), on -> { Prefs.shieldAnnoy(on); RulesStore.refreshForPrefs(this); });
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
         toggleRow(R.string.set_restore_tabs, Prefs.restoreTabs(), Prefs::restoreTabs);
+
+        section(getString(R.string.sec_advanced));
+        toggleRow(R.string.set_rules_auto, Prefs.rulesAuto(), Prefs::rulesAuto);
+        valueRow(R.string.rules_update_now, "", v -> {
+            Toast.makeText(this, R.string.rules_updating, Toast.LENGTH_SHORT).show();
+            RulesStore.updateAsync(this, ok -> runOnUiThread(() -> Toast.makeText(this,
+                    ok ? R.string.rules_updated_ok : R.string.rules_updated_fail, Toast.LENGTH_SHORT).show()));
+        });
+        valueRow(R.string.set_paused_sites, String.valueOf(Prefs.pausedSites().size()), v -> showPausedSites());
 
         section(getString(R.string.sec_home));
         String[] hm = {getString(R.string.home_google), getString(R.string.home_custom), getString(R.string.home_blank)};

@@ -143,5 +143,9 @@
     <string name="rules_line">آخر تحديث للقواعد: %1$s · %2$d قاعدة</string>
     <string name="diag_yt2">البدء المبكر: %1$s. قواعدنا v%2$d.</string>
     <string name="set_rules_auto">تحديث قوائم الحظر تلقائيًا (يوميًا)</string>
-    <string name="about_lists_credit">قوائم الحظر: EasyList و EasyPrivacy من The EasyList authors (https://easylist.to/)، بترخيص GPLv3 أو CC BY-SA 3.0. تُحمَّل على هاتفك من easylist.to وليست جزءًا من التطبيق.</string>
+    <string name="about_lists_credit">قوائم الحظر: EasyList و EasyPrivacy وقائمة الكوكيز وقائمة Fanboy للمزعجات من The EasyList authors (https://easylist.to/)، بترخيص GPLv3 أو CC BY-SA 3.0 (قائمتا الكوكيز والمزعجات CC BY 3.0). تُحمَّل على هاتفك وليست جزءًا من التطبيق.</string>
+    <string name="set_trackers">حظر المتتبعات</string>
+    <string name="set_cookie_notices">إخفاء رسائل الكوكيز</string>
+    <string name="set_annoyances">إخفاء المزعجات (قد تؤثر على بعض المواقع)</string>
+    <string name="sec_advanced">متقدم</string>
 </resources>

@@ -40,7 +40,7 @@ public class FilterEngineTest {
         assertFalse(f.shouldBlock("https://x.net/adframe.html", "c.com"));
     }
     @Test public void unsupportedAreSkipped() {
-        FilterEngine f = e("||a.com^$script", "/regex[0-9]/", "||b.com^$redirect=noop.js", "||c.com^$removeparam=x");
+        FilterEngine f = e("||a.com^$popup", "/regex[0-9]/", "||b.com^$redirect=noop.js", "||c.com^$removeparam=x", "||d.com^$document");
         assertEquals(0, f.networkRuleCount());
         assertFalse(f.shouldBlock("https://a.com/x.js", "z.com"));
     }
@@ -67,5 +67,40 @@ public class FilterEngineTest {
     @Test public void baseDomain() {
         assertEquals("example.co.uk", FilterEngine.baseDomain("a.b.example.co.uk"));
         assertEquals("youtube.com", FilterEngine.baseDomain("m.youtube.com"));
+    }
+
+    @Test public void typeOptions() {
+        FilterEngine f = e("||x.com^$script", "||y.com^$image,third-party", "||z.com^$~image");
+        int js = FilterEngine.typeOf("https://x.com/a.js", null, null, false);
+        int img = FilterEngine.typeOf("https://x.com/a.png", null, null, false);
+        assertEquals(FilterEngine.T_SCRIPT, js);
+        assertTrue(f.shouldBlock("https://x.com/a.js", "p.com", js));
+        assertFalse(f.shouldBlock("https://x.com/a.png", "p.com", img));
+        assertFalse("unknown type: a typed rule does not apply", f.shouldBlock("https://x.com/a", "p.com", 0));
+        assertTrue(f.shouldBlock("https://y.com/i.png", "p.com", img));
+        assertFalse(f.shouldBlock("https://z.com/i.png", "p.com", img));
+        assertTrue(f.shouldBlock("https://z.com/i.js", "p.com", js));
+    }
+    @Test public void typeGuess() {
+        assertEquals(FilterEngine.T_STYLE, FilterEngine.typeOf("https://a.com/x?y=1", "text/css,*/*;q=0.1", null, false));
+        assertEquals(FilterEngine.T_XHR, FilterEngine.typeOf("https://a.com/api", "*/*", "XMLHttpRequest", false));
+        assertEquals(FilterEngine.T_SUBDOC, FilterEngine.typeOf("https://a.com/frame", "text/html,application/xhtml+xml", null, false));
+        assertEquals(0, FilterEngine.typeOf("https://a.com/x", "*/*", null, false));
+        assertEquals(0, FilterEngine.typeOf("https://a.com/x.js", null, null, true));
+    }
+    @Test public void cosmeticException() {
+        FilterEngine f = e("##.cookie-bar", "a.com#@#.cookie-bar");
+        assertTrue(f.selectorsFor("b.com").contains(".cookie-bar"));
+        assertFalse(f.selectorsFor("www.a.com").contains(".cookie-bar"));
+    }
+    @Test public void listsSwitches() {
+        FilterEngine ads = e("||ad.com^"), pr = e("||trk.com^"), ck = e("##.consent"), an = e("##.promo");
+        FilterEngine.setLists(ads, pr, ck, an);
+        assertTrue(FilterEngine.blockedBy("https://trk.com/p", "s.com", 0, true, true, true, false));
+        assertFalse(FilterEngine.blockedBy("https://trk.com/p", "s.com", 0, true, false, true, false));
+        assertTrue(FilterEngine.selectorsFrom("s.com", true, true, true, false).contains(".consent"));
+        assertFalse(FilterEngine.selectorsFrom("s.com", true, true, false, false).contains(".consent"));
+        assertFalse(FilterEngine.selectorsFrom("s.com", true, true, true, false).contains(".promo"));
+        FilterEngine.setLists(new FilterEngine(), new FilterEngine(), new FilterEngine(), new FilterEngine());
     }
 }

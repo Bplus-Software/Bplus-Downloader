@@ -79,6 +79,20 @@ public class AdBlocker {
         }
     }
 
+    /** A neutral stand-in of the right kind for a blocked request (empty script, empty style, 1x1 image). */
+    public static WebResourceResponse standIn(int type) {
+        if (type == FilterEngine.T_SCRIPT)
+            return new WebResourceResponse("application/javascript", "utf-8", new ByteArrayInputStream(new byte[0]));
+        if (type == FilterEngine.T_STYLE)
+            return new WebResourceResponse("text/css", "utf-8", new ByteArrayInputStream(new byte[0]));
+        if (type == FilterEngine.T_IMAGE)
+            return new WebResourceResponse("image/gif", null, new ByteArrayInputStream(new byte[]{
+                    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, (byte) 0x80, 0, 0, 0, 0, 0, (byte) 0xff,
+                    (byte) 0xff, (byte) 0xff, 0x21, (byte) 0xf9, 4, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1,
+                    0, 0, 2, 2, 0x44, 1, 0, 0x3b}));
+        return emptyResponse();
+    }
+
     /** An empty response that instantly satisfies a blocked request. */
     public static WebResourceResponse emptyResponse() {
         return new WebResourceResponse("text/plain", "utf-8",
