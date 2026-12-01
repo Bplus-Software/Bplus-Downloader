@@ -10,8 +10,8 @@ android {
         applicationId "com.bplus.downloader"
         minSdk 24
         targetSdk 34
-        versionCode 20
-        versionName "1.0.19"
+        versionCode 21
+        versionName "1.0.20"
     }
 
     buildTypes {
@@ -22,6 +22,7 @@ android {
             minifyEnabled false
         }
     }
+    packaging { jniLibs { useLegacyPackaging = true } }
     testOptions { unitTests.includeAndroidResources = true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -30,6 +31,7 @@ android {
 }
 
 dependencies {
+    implementation files('libs/jlibtorrent-2.0.15.3.jar', 'libs/jlibtorrent-android-arm64-2.0.15.3.jar', 'libs/jlibtorrent-android-arm-2.0.15.3.jar')
     implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     implementation 'androidx.webkit:webkit:1.11.0'

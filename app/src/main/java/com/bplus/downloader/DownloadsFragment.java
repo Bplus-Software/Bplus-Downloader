@@ -309,6 +309,8 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                     break;
                 case DownloadStore.ST_ERROR:
                     if ("protected".equals(it.error)) sb.append(getString(R.string.state_protected));
+                    else if ("torrents_unsupported".equals(it.error)) sb.append(getString(R.string.torrent_unsupported));
+                    else if (it.error != null && it.error.startsWith("torrent")) sb.append(getString(R.string.torrent_failed));
                     else sb.append(getString(R.string.state_error));
                     break;
                 default:

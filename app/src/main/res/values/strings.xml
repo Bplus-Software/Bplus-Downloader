@@ -159,4 +159,23 @@
     <string name="state_scheduled">Scheduled for %1$s</string>
     <string name="sched_tap_title">Scheduled downloads are ready</string>
     <string name="sched_tap_text">Tap to start them.</string>
+    <string name="sec_torrents">Torrents</string>
+    <string name="torrent_add">Add magnet link or .torrent file</string>
+    <string name="torrent_add_btn">Add</string>
+    <string name="torrent_choose_file">Choose a .torrent file…</string>
+    <string name="torrent_wifi_only">Torrents on Wi-Fi only</string>
+    <string name="torrent_seed">Keep sharing after a download finishes</string>
+    <string name="torrent_note">Other people in the swarm can see your IP address. You are responsible for what you download. B+ Downloader does not check torrent content.</string>
+    <string name="torrent_upload_limit">Upload limit</string>
+    <string name="torrent_dht">Use DHT (find peers without a tracker)</string>
+    <string name="torrent_warn_title">Before you use torrents</string>
+    <string name="torrent_warn_text">Torrents connect you to other people. They can see your IP address. Only download what you have the right to download; the responsibility is yours. B+ Downloader does not check or scan torrent content, and it does not hide your address.</string>
+    <string name="torrent_warn_ok">I understand</string>
+    <string name="torrent_added">Torrent added</string>
+    <string name="torrent_dup">This torrent is already in the list</string>
+    <string name="torrent_bad_magnet">That is not a valid magnet link</string>
+    <string name="torrent_unsupported">Torrents are not supported on this phone</string>
+    <string name="torrent_failed">Torrent failed</string>
+    <string name="about_torrent_credit">Torrents: jlibtorrent (MIT License, FrostWire) and libtorrent (BSD 3-clause License, Arvid Norberg), with Boost and OpenSSL. https://github.com/frostwire/frostwire-jlibtorrent</string>
+    <string name="bad_torrent">That is not a valid .torrent file</string>
 </resources>

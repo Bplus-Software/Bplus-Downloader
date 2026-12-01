@@ -13,6 +13,7 @@ public class DownloadStore extends SQLiteOpenHelper {
 
     public static final String KIND_DIRECT = "direct";
     public static final String KIND_HLS = "hls";
+    public static final String KIND_TORRENT = "torrent";
 
     public static final String ST_QUEUED = "queued";
     public static final String ST_RUNNING = "running";

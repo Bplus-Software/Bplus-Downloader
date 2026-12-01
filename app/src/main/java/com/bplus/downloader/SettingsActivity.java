@@ -101,6 +101,17 @@ public class SettingsActivity extends Activity {
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
         toggleRow(R.string.set_restore_tabs, Prefs.restoreTabs(), Prefs::restoreTabs);
 
+        section(getString(R.string.sec_torrents));
+        valueRow(R.string.torrent_add, "", v -> TorrentUi.addDialog(this));
+        toggleRow(R.string.torrent_wifi_only, Prefs.torrentWifiOnly(), Prefs::torrentWifiOnly);
+        toggleRow(R.string.torrent_seed, Prefs.torrentSeed(), Prefs::torrentSeed);
+        TextView warn = new TextView(this);
+        warn.setText(R.string.torrent_note);
+        warn.setTextColor(0xFFC8A03C);
+        warn.setTextSize(12);
+        warn.setPadding(dp(8), 0, dp(8), dp(8));
+        root.addView(warn);
+
         section(getString(R.string.sec_advanced));
         toggleRow(R.string.set_rules_auto, Prefs.rulesAuto(), Prefs::rulesAuto);
         valueRow(R.string.rules_update_now, "", v -> {
@@ -108,6 +119,18 @@ public class SettingsActivity extends Activity {
             RulesStore.updateAsync(this, ok -> runOnUiThread(() -> Toast.makeText(this,
                     ok ? R.string.rules_updated_ok : R.string.rules_updated_fail, Toast.LENGTH_SHORT).show()));
         });
+        int[] upVals = {0, 50, 200, 1024};
+        String[] upNames = new String[upVals.length];
+        int upCur = 0;
+        for (int i = 0; i < upVals.length; i++) {
+            upNames[i] = TorrentManager.uploadLabel(this, upVals[i]);
+            if (Prefs.torrentUploadKbps() == upVals[i]) upCur = i;
+        }
+        choiceRow(R.string.torrent_upload_limit, upNames[upCur], upNames, i -> {
+            Prefs.torrentUploadKbps(upVals[i]);
+            TorrentManager.applyPrefs();
+        });
+        toggleRow(R.string.torrent_dht, Prefs.torrentDht(), on -> { Prefs.torrentDht(on); TorrentManager.applyPrefs(); });
         valueRow(R.string.set_paused_sites, String.valueOf(Prefs.pausedSites().size()), v -> showPausedSites());
 
         section(getString(R.string.sec_home));
@@ -173,6 +196,14 @@ public class SettingsActivity extends Activity {
             UpdateChecker.checkNow(this);
         });
         valueRow(R.string.about_title, "", v -> startActivity(new android.content.Intent(this, AboutActivity.class)));
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, android.content.Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == TorrentUi.REQ_PICK && res == RESULT_OK && data != null && data.getData() != null) {
+            TorrentUi.addUri(this, data.getData());
+        }
     }
 
     private void pickSchedule() {

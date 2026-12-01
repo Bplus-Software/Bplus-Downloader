@@ -156,6 +156,8 @@ public class DownloadService extends Service {
             case ACTION_DELETE: {
                 DownloadTask t = running.get(id);
                 if (t != null) t.pause();
+                DownloadStore.Item gone = id != null ? store.get(id) : null;
+                if (gone != null && DownloadStore.KIND_TORRENT.equals(gone.kind)) TorrentManager.remove(this, gone);
                 store.delete(id);
                 notifyChanged(this);
                 break;
@@ -192,6 +194,7 @@ public class DownloadService extends Service {
         DownloadTask t = running.get(id);
         if (t != null) t.pause();
         DownloadStore.Item it = store.get(id);
+        if (it != null && DownloadStore.KIND_TORRENT.equals(it.kind)) TorrentManager.pause(id);
         if (it != null && !DownloadStore.ST_DONE.equals(it.state)) {
             it.state = DownloadStore.ST_PAUSED;
             store.update(it);
@@ -211,6 +214,11 @@ public class DownloadService extends Service {
     }
 
     private synchronized void startTask(DownloadStore.Item it) {
+        if (DownloadStore.KIND_TORRENT.equals(it.kind)) {
+            final DownloadStore.Item item = it;
+            pool.execute(() -> TorrentManager.start(this, item));
+            return;
+        }
         if (running.containsKey(it.id)) return;
         DownloadTask task = new DownloadTask(this, it);
         running.put(it.id, task);

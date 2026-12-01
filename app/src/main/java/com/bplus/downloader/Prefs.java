@@ -43,6 +43,17 @@ public class Prefs {
     public static long schedDue() { return p.getLong("sched_due", 0); }
     public static void schedDue(long v) { p.edit().putLong("sched_due", v).apply(); }
 
+    public static boolean torrentWifiOnly() { return p.getBoolean("torrent_wifi", true); }
+    public static void torrentWifiOnly(boolean v) { p.edit().putBoolean("torrent_wifi", v).apply(); }
+    public static boolean torrentSeed() { return p.getBoolean("torrent_seed", false); }
+    public static void torrentSeed(boolean v) { p.edit().putBoolean("torrent_seed", v).apply(); }
+    public static boolean torrentDht() { return p.getBoolean("torrent_dht", true); }
+    public static void torrentDht(boolean v) { p.edit().putBoolean("torrent_dht", v).apply(); }
+    public static int torrentUploadKbps() { return p.getInt("torrent_up_kbps", 0); }
+    public static void torrentUploadKbps(int v) { p.edit().putInt("torrent_up_kbps", v).apply(); }
+    public static boolean torrentAck() { return p.getBoolean("torrent_ack", false); }
+    public static void torrentAck(boolean v) { p.edit().putBoolean("torrent_ack", v).apply(); }
+
     public static boolean popupBlock() { return p.getBoolean("popupblock", true); }
     public static void popupBlock(boolean v) { p.edit().putBoolean("popupblock", v).apply(); }
 

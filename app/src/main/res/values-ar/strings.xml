@@ -159,4 +159,23 @@
     <string name="state_scheduled">مجدول عند %1$s</string>
     <string name="sched_tap_title">التنزيلات المجدولة جاهزة</string>
     <string name="sched_tap_text">اضغط لبدئها.</string>
+    <string name="sec_torrents">التورنت</string>
+    <string name="torrent_add">إضافة رابط magnet أو ملف torrent</string>
+    <string name="torrent_add_btn">إضافة</string>
+    <string name="torrent_choose_file">اختر ملف torrent…</string>
+    <string name="torrent_wifi_only">التورنت على واي فاي فقط</string>
+    <string name="torrent_seed">استمرار المشاركة بعد انتهاء التنزيل</string>
+    <string name="torrent_note">باقي الأشخاص في التورنت يقدروا يشوفوا عنوان IP بتاعك. المسؤولية عليك فيما تنزّله. B+ Downloader لا يفحص محتوى التورنت.</string>
+    <string name="torrent_upload_limit">حد الرفع</string>
+    <string name="torrent_dht">استخدام DHT (إيجاد الأقران بدون متتبّع)</string>
+    <string name="torrent_warn_title">قبل استخدام التورنت</string>
+    <string name="torrent_warn_text">التورنت يوصّلك بأشخاص آخرين وهم يشوفوا عنوان IP بتاعك. نزّل بس اللي من حقك تنزّله، والمسؤولية عليك. B+ Downloader لا يفحص محتوى التورنت ولا يخفي عنوانك.</string>
+    <string name="torrent_warn_ok">فهمت</string>
+    <string name="torrent_added">تمت إضافة التورنت</string>
+    <string name="torrent_dup">التورنت ده موجود بالفعل في القائمة</string>
+    <string name="torrent_bad_magnet">ده مش رابط magnet صالح</string>
+    <string name="torrent_unsupported">التورنت غير مدعوم على هذا الهاتف</string>
+    <string name="torrent_failed">فشل التورنت</string>
+    <string name="about_torrent_credit">التورنت: jlibtorrent (رخصة MIT، FrostWire) و libtorrent (رخصة BSD 3-clause، Arvid Norberg) مع Boost و OpenSSL. https://github.com/frostwire/frostwire-jlibtorrent</string>
+    <string name="bad_torrent">ده مش ملف torrent صالح</string>
 </resources>

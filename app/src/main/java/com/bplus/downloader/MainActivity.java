@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
 
     private void handleViewIntent(Intent intent) {
         if (intent == null) return;
+        if (TorrentUi.handleIntent(this, intent)) return;
         Uri data = intent.getData();
         if (data != null && Intent.ACTION_VIEW.equals(intent.getAction())) {
             show(true);
