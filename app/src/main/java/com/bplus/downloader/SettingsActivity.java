@@ -81,6 +81,15 @@ public class SettingsActivity extends Activity {
         for (int i = 0; i < speedVals.length; i++) if (Prefs.speedLimit() == speedVals[i]) cur = i;
         choiceRow(R.string.set_speed_limit, speedNames[cur], speedNames, i -> Prefs.speedLimit(speedVals[i]));
         toggleRow(R.string.set_notify, Prefs.notifyProgress(), Prefs::notifyProgress);
+        valueRow(R.string.set_schedule, Prefs.schedMinutes() < 0 ? getString(R.string.off) : Scheduler.label(Prefs.schedMinutes()), v -> pickSchedule());
+        valueRow(R.string.pause_all, "", v -> {
+            DownloadService.action(this, DownloadService.ACTION_PAUSE_ALL, null);
+            Toast.makeText(this, R.string.pause_all_done, Toast.LENGTH_SHORT).show();
+        });
+        valueRow(R.string.resume_all, "", v -> {
+            DownloadService.action(this, DownloadService.ACTION_RESUME_ALL, null);
+            Toast.makeText(this, R.string.resume_all_done, Toast.LENGTH_SHORT).show();
+        });
 
         section(getString(R.string.sec_browser));
         toggleRow(R.string.set_adblock, Prefs.adBlock(), Prefs::adBlock);
@@ -164,6 +173,32 @@ public class SettingsActivity extends Activity {
             UpdateChecker.checkNow(this);
         });
         valueRow(R.string.about_title, "", v -> startActivity(new android.content.Intent(this, AboutActivity.class)));
+    }
+
+    private void pickSchedule() {
+        final String[] opts = {getString(R.string.off), getString(R.string.sched_set_time)};
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sched_hint)
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        Prefs.schedMinutes(-1);
+                        Scheduler.cancel(this);
+                        DownloadService.action(this, DownloadService.ACTION_RELEASE_SCHEDULED, null);
+                        build();
+                    } else {
+                        int cur = Prefs.schedMinutes() < 0 ? 120 : Prefs.schedMinutes();
+                        new android.app.TimePickerDialog(this, (tp, h, m) -> {
+                            Prefs.schedMinutes(h * 60 + m);
+                            Scheduler.cancel(this);
+                            boolean waiting = false;
+                            for (DownloadStore.Item it : DownloadStore.get(this).list())
+                                if (DownloadStore.ST_SCHEDULED.equals(it.state)) waiting = true;
+                            if (waiting) Scheduler.arm(this, Scheduler.dueFor(System.currentTimeMillis()));
+                            build();
+                        }, cur / 60, cur % 60, true).show();
+                    }
+                })
+                .show();
     }
 
     private void showPausedSites() {

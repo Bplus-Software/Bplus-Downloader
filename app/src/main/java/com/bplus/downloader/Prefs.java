@@ -37,6 +37,12 @@ public class Prefs {
     public static boolean shieldAnnoy() { return p.getBoolean("shield_annoy", false); }
     public static void shieldAnnoy(boolean v) { p.edit().putBoolean("shield_annoy", v).apply(); }
 
+    /** Scheduled start, minutes after midnight; -1 = off. */
+    public static int schedMinutes() { return p.getInt("sched_min", -1); }
+    public static void schedMinutes(int v) { p.edit().putInt("sched_min", v).apply(); }
+    public static long schedDue() { return p.getLong("sched_due", 0); }
+    public static void schedDue(long v) { p.edit().putLong("sched_due", v).apply(); }
+
     public static boolean popupBlock() { return p.getBoolean("popupblock", true); }
     public static void popupBlock(boolean v) { p.edit().putBoolean("popupblock", v).apply(); }
 

@@ -18,6 +18,7 @@ public class DownloadStore extends SQLiteOpenHelper {
     public static final String ST_RUNNING = "running";
     public static final String ST_PAUSED = "paused";
     public static final String ST_WAITING_WIFI = "waiting_wifi";
+    public static final String ST_SCHEDULED = "scheduled";
     public static final String ST_DONE = "done";
     public static final String ST_ERROR = "error";
 

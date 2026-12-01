@@ -29,6 +29,9 @@ public class DownloadService extends Service {
     public static final String ACTION_RESUME = "resume";
     public static final String ACTION_DELETE = "delete";
     public static final String ACTION_RECONCILE = "reconcile";
+    public static final String ACTION_PAUSE_ALL = "pause_all";
+    public static final String ACTION_RESUME_ALL = "resume_all";
+    public static final String ACTION_RELEASE_SCHEDULED = "release_scheduled";
 
     public interface Listener { void onChanged(); }
     private static final List<Listener> listeners = new ArrayList<>();
@@ -98,21 +101,47 @@ public class DownloadService extends Service {
                     it.kind = intent.getStringExtra("kind");
                     it.createdAt = System.currentTimeMillis();
                 }
-                it.state = DownloadStore.ST_QUEUED;
                 it.error = null;
+                long due = Scheduler.dueFor(System.currentTimeMillis());
+                if (due > 0) {
+                    it.state = DownloadStore.ST_SCHEDULED;
+                    store.update(it);
+                    Scheduler.arm(this, due);
+                    notifyChanged(this);
+                    break;
+                }
+                it.state = DownloadStore.ST_QUEUED;
                 store.update(it);
                 startTask(it);
                 break;
             }
             case ACTION_PAUSE: {
-                DownloadTask t = running.get(id);
-                if (t != null) t.pause();
-                DownloadStore.Item it = store.get(id);
-                if (it != null && !DownloadStore.ST_DONE.equals(it.state)) {
-                    it.state = DownloadStore.ST_PAUSED;
-                    store.update(it);
+                pauseOne(id);
+                notifyChanged(this);
+                break;
+            }
+            case ACTION_PAUSE_ALL: {
+                for (DownloadStore.Item it : store.list()) {
+                    if (DownloadStore.ST_DONE.equals(it.state) || DownloadStore.ST_ERROR.equals(it.state)
+                            || DownloadStore.ST_PAUSED.equals(it.state)) continue;
+                    pauseOne(it.id);
                 }
                 notifyChanged(this);
+                break;
+            }
+            case ACTION_RESUME_ALL: {
+                for (DownloadStore.Item it : store.list()) {
+                    if (DownloadStore.ST_PAUSED.equals(it.state) || DownloadStore.ST_SCHEDULED.equals(it.state)
+                            || DownloadStore.ST_WAITING_WIFI.equals(it.state)) {
+                        it.state = DownloadStore.ST_QUEUED;
+                        store.update(it);
+                        startTask(it);
+                    }
+                }
+                break;
+            }
+            case ACTION_RELEASE_SCHEDULED: {
+                releaseScheduled();
                 break;
             }
             case ACTION_RESUME: {
@@ -132,6 +161,17 @@ public class DownloadService extends Service {
                 break;
             }
             case ACTION_RECONCILE: {
+                // app start: anything scheduled that is due starts now; otherwise keep the alarm set
+                boolean waiting = false;
+                for (DownloadStore.Item it : store.list()) if (DownloadStore.ST_SCHEDULED.equals(it.state)) waiting = true;
+                if (waiting) {
+                    long now = System.currentTimeMillis();
+                    long due = Prefs.schedDue();
+                    if (Prefs.schedMinutes() < 0) releaseScheduled();
+                    else if (due == 0) Scheduler.arm(this, Scheduler.dueFor(now));
+                    else if (due > now) Scheduler.arm(this, due);
+                    else releaseScheduled();
+                }
                 // app start: re-enqueue anything that was mid-flight
                 for (DownloadStore.Item it : store.list()) {
                     if (DownloadStore.ST_RUNNING.equals(it.state)
@@ -146,6 +186,28 @@ public class DownloadService extends Service {
             }
         }
         return START_STICKY;
+    }
+
+    private void pauseOne(String id) {
+        DownloadTask t = running.get(id);
+        if (t != null) t.pause();
+        DownloadStore.Item it = store.get(id);
+        if (it != null && !DownloadStore.ST_DONE.equals(it.state)) {
+            it.state = DownloadStore.ST_PAUSED;
+            store.update(it);
+        }
+    }
+
+    private void releaseScheduled() {
+        Prefs.schedDue(0);
+        for (DownloadStore.Item it : store.list()) {
+            if (DownloadStore.ST_SCHEDULED.equals(it.state)) {
+                it.state = DownloadStore.ST_QUEUED;
+                store.update(it);
+                startTask(it);
+            }
+        }
+        notifyChanged(this);
     }
 
     private synchronized void startTask(DownloadStore.Item it) {

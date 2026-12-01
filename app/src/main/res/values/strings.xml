@@ -148,4 +148,15 @@
     <string name="set_cookie_notices">Hide cookie notices</string>
     <string name="set_annoyances">Hide annoyances (may affect some sites)</string>
     <string name="sec_advanced">Advanced</string>
+    <string name="set_schedule">Scheduled start</string>
+    <string name="off">Off</string>
+    <string name="pause_all">Pause all downloads</string>
+    <string name="resume_all">Resume all downloads</string>
+    <string name="pause_all_done">Downloads paused</string>
+    <string name="resume_all_done">Downloads resumed</string>
+    <string name="sched_set_time">Set a time…</string>
+    <string name="sched_hint">New downloads wait for this time. The start can be late when battery saver is on.</string>
+    <string name="state_scheduled">Scheduled for %1$s</string>
+    <string name="sched_tap_title">Scheduled downloads are ready</string>
+    <string name="sched_tap_text">Tap to start them.</string>
 </resources>

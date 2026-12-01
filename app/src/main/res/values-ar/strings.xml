@@ -148,4 +148,15 @@
     <string name="set_cookie_notices">إخفاء رسائل الكوكيز</string>
     <string name="set_annoyances">إخفاء المزعجات (قد تؤثر على بعض المواقع)</string>
     <string name="sec_advanced">متقدم</string>
+    <string name="set_schedule">بدء مجدول</string>
+    <string name="off">مغلق</string>
+    <string name="pause_all">إيقاف كل التنزيلات</string>
+    <string name="resume_all">استئناف كل التنزيلات</string>
+    <string name="pause_all_done">تم إيقاف التنزيلات</string>
+    <string name="resume_all_done">تم استئناف التنزيلات</string>
+    <string name="sched_set_time">اختر وقتاً…</string>
+    <string name="sched_hint">التنزيلات الجديدة تنتظر هذا الوقت. قد يتأخر البدء لو توفير البطارية شغال.</string>
+    <string name="state_scheduled">مجدول عند %1$s</string>
+    <string name="sched_tap_title">التنزيلات المجدولة جاهزة</string>
+    <string name="sched_tap_text">اضغط لبدئها.</string>
 </resources>

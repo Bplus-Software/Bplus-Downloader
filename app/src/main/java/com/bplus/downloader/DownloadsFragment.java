@@ -299,6 +299,10 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                     sb.append(getString(R.string.state_paused)).append(" · ")
                             .append(getString(R.string.state_waiting_wifi));
                     break;
+                case DownloadStore.ST_SCHEDULED:
+                    sb.append(getString(R.string.state_scheduled,
+                            Prefs.schedMinutes() < 0 ? "" : Scheduler.label(Prefs.schedMinutes())));
+                    break;
                 case DownloadStore.ST_DONE:
                     sb.append(getString(R.string.state_done)).append("  ·  ")
                             .append(Util.formatBytes(it.downloaded));
