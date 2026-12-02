@@ -87,6 +87,16 @@
     <string name="download_started">بدأ التحميل</string>
     <string name="yt_looking_up">جاري قراءة صيغ يوتيوب…</string>
     <string name="yt_failed">ما قدرتش أقرأ صفحة يوتيوب دي. جرّب تاني.</string>
+    <string name="yt_reason_rate">يوتيوب طلب نهدّي شوية أو يتأكد إنك مش بوت. استنى كام دقيقة وجرّب تاني.</string>
+    <string name="yt_reason_consent">يوتيوب طلب موافقة. افتح الفيديو ده مرة في المتصفح واقبل، وبعدين جرّب تاني.</string>
+    <string name="yt_reason_age">الفيديو ده مقيد بالعمر، ومش هينفع نقراه هنا.</string>
+    <string name="yt_reason_live">ده بث مباشر أو عرض أول. تقدر تنزله بعد ما يخلص.</string>
+    <string name="yt_reason_private">الفيديو ده خاص.</string>
+    <string name="yt_reason_unavailable">الفيديو ده مش متاح (ممكن يكون اتشال، أو محجوب في بلدك).</string>
+    <string name="yt_reason_network">مفيش اتصال بيوتيوب. اتأكد من النت وجرّب تاني.</string>
+    <string name="yt_reason_empty">ملقيناش لينكات تنزيل للفيديو ده. جرّب تاني بعد دقيقة.</string>
+    <string name="yt_reason_parse">يوتيوب غيّر شكل الصفحة، فمقدرناش نقراها. جرّب تاني بعد شوية.</string>
+    <string name="no_folder_app">مفيش تطبيق يفتح المجلد ده</string>
     <string name="download_start_failed">ما قدرتش أبدأ التحميل ده. جرّب تاني.</string>
     <string name="type_audio">ملف صوت</string>
     <string name="type_video">ملف فيديو</string>

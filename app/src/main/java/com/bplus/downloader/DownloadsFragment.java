@@ -172,6 +172,11 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
         else if (r == 2) Toast.makeText(getActivity(), R.string.no_app, Toast.LENGTH_SHORT).show();
     }
 
+    private void openFolderItem(android.app.Activity act) {
+        if (act == null) return;
+        if (Util.openFolder(act) == 2) Toast.makeText(act, R.string.no_folder_app, Toast.LENGTH_SHORT).show();
+    }
+
     private void showDoneMenu(DownloadStore.Item it) {
         android.app.Activity act = getActivity();
         LinearLayout root = new LinearLayout(act);
@@ -213,7 +218,7 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
             row.setOnClickListener(x -> {
                 dlg.dismiss();
                 if (idx == 0) openItem(it);
-                else if (idx == 1) Util.openFolder(act);
+                else if (idx == 1) openFolderItem(act);
                 else if (idx == 2) DownloadService.action(act, DownloadService.ACTION_DELETE, it.id);
                 else confirmDelete(it);
             });

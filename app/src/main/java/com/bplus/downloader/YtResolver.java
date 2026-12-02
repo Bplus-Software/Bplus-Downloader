@@ -3,11 +3,23 @@ package com.bplus.downloader;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.NewPipe;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException;
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException;
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
+import org.schabi.newpipe.extractor.exceptions.ExtractionException;
+import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException;
+import org.schabi.newpipe.extractor.exceptions.HttpResponseException;
+import org.schabi.newpipe.extractor.exceptions.ParsingException;
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException;
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.Stream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,6 +39,9 @@ public final class YtResolver {
     private static final String FMT_COMBINED = "v:";
     private static final String FMT_MERGED = "m:";
     private static final String FMT_AUDIO = "a:";
+
+    /** Pauses before the 2nd and 3rd try (3 tries in total). */
+    private static final long[] RETRY_DELAYS_MS = {1500L, 3000L};
 
     private static boolean inited = false;
 
@@ -61,6 +76,26 @@ public final class YtResolver {
             this.ext = ext;
             this.title = title;
             this.tag = tag;
+        }
+    }
+
+    /**
+     * Why a YouTube page could not be read. The kind is what the screen explains;
+     * the English message is for logs only and is never shown to the member.
+     */
+    public static final class Failure extends Exception {
+        public enum Kind { BAD_LINK, NETWORK, RATE_LIMIT, CONSENT, AGE, LIVE, PRIVATE, UNAVAILABLE, EMPTY, PARSE, OTHER }
+
+        public final Kind kind;
+
+        Failure(Kind kind, String message, Throwable cause) {
+            super(message, cause);
+            this.kind = kind;
+        }
+
+        /** Only passing problems are tried again; a block or a fixed page state is not. */
+        boolean retryable() {
+            return kind == Kind.NETWORK || kind == Kind.PARSE || kind == Kind.EMPTY || kind == Kind.OTHER;
         }
     }
 
@@ -139,50 +174,121 @@ public final class YtResolver {
         }
     }
 
+    /** Looks the page up once. Throws Failure for live streams; the caller classifies the rest. */
     private static StreamInfo info(String pageUrl) throws Exception {
         init();
-        return StreamInfo.getInfo(ServiceList.YouTube, canonical(pageUrl));
+        String link = canonical(pageUrl);
+        if (link == null) throw new Failure(Failure.Kind.BAD_LINK, "not a YouTube video link", null);
+        StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, link);
+        StreamType type = info.getStreamType();
+        if (type == StreamType.LIVE_STREAM || type == StreamType.AUDIO_LIVE_STREAM) {
+            throw new Failure(Failure.Kind.LIVE, "live stream, not supported", null);
+        }
+        return info;
+    }
+
+    /** Work that may be tried again: runs it, and retries passing problems after a short pause. */
+    private interface Work<T> {
+        T run() throws Exception;
+    }
+
+    private static <T> T withRetry(Work<T> work) throws Failure {
+        for (int attempt = 0; ; attempt++) {
+            Failure f;
+            try {
+                return work.run();
+            } catch (Exception e) {
+                f = classify(e);
+            }
+            if (!f.retryable() || attempt >= RETRY_DELAYS_MS.length) throw f;
+            try {
+                Thread.sleep(RETRY_DELAYS_MS[attempt]);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                throw new Failure(Failure.Kind.OTHER, "interrupted", ie);
+            }
+        }
+    }
+
+    /**
+     * Maps any error from the extractor to a Failure kind. The specific NewPipe types come
+     * first, because some of them extend ParsingException (e.g. the bot check and the
+     * unavailable-content types).
+     */
+    static Failure classify(Throwable e) {
+        if (e instanceof Failure) return (Failure) e;
+        String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+        if (e instanceof ReCaptchaException || e instanceof SignInConfirmNotBotException) {
+            return new Failure(Failure.Kind.RATE_LIMIT, "bot check or too many requests", e);
+        }
+        if (e instanceof AgeRestrictedContentException) {
+            return new Failure(Failure.Kind.AGE, "age restricted", e);
+        }
+        if (e instanceof PrivateContentException) {
+            return new Failure(Failure.Kind.PRIVATE, "private video", e);
+        }
+        if (e instanceof ContentNotAvailableException || e instanceof AccountTerminatedException
+                || e instanceof GeographicRestrictionException) {
+            if (msg.contains("premiere") || msg.contains("upcoming") || msg.contains("live")) {
+                return new Failure(Failure.Kind.LIVE, "premiere or live page", e);
+            }
+            return new Failure(Failure.Kind.UNAVAILABLE, "content not available", e);
+        }
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof IOException) return new Failure(Failure.Kind.NETWORK, "network problem", e);
+        }
+        if (e instanceof HttpResponseException) return new Failure(Failure.Kind.NETWORK, "http error", e);
+        if (msg.contains("consent")) return new Failure(Failure.Kind.CONSENT, "consent page", e);
+        if (e instanceof ParsingException || e instanceof ExtractionException) {
+            return new Failure(Failure.Kind.PARSE, "page could not be parsed", e);
+        }
+        return new Failure(Failure.Kind.OTHER, "unexpected problem", e);
     }
 
     /** Lists the choices for a YouTube page. Runs network calls: call from a worker thread. */
-    public static List<Option> options(String pageUrl) throws Exception {
-        StreamInfo info = info(pageUrl);
-        List<Track> tracks = new ArrayList<>();
-        for (VideoStream v : info.getVideoStreams()) {
-            if (!v.isUrl() || v.getUrl() == null) continue;
-            tracks.add(new Track(Track.COMBINED, v.getItag(), v.getHeight(), v.getBitrate(), extOf(v), v.getCodec()));
-        }
-        for (VideoStream v : info.getVideoOnlyStreams()) {
-            if (!v.isUrl() || v.getUrl() == null) continue;
-            tracks.add(new Track(Track.VIDEO_ONLY, v.getItag(), v.getHeight(), v.getBitrate(), extOf(v), v.getCodec()));
-        }
-        for (AudioStream a : info.getAudioStreams()) {
-            if (!a.isUrl() || a.getUrl() == null) continue;
-            tracks.add(new Track(Track.AUDIO, a.getItag(), 0, a.getBitrate(), extOf(a), a.getCodec()));
-        }
-        List<Option> out = buildOptions(tracks);
-        String title = info.getName() == null ? "" : info.getName();
-        for (Option o : out) o.title = title;
-        return out;
+    public static List<Option> options(String pageUrl) throws Failure {
+        return withRetry(() -> {
+            StreamInfo info = info(pageUrl);
+            List<Track> tracks = new ArrayList<>();
+            for (VideoStream v : info.getVideoStreams()) {
+                if (!v.isUrl() || v.getUrl() == null) continue;
+                tracks.add(new Track(Track.COMBINED, v.getItag(), v.getHeight(), v.getBitrate(), extOf(v), v.getCodec()));
+            }
+            for (VideoStream v : info.getVideoOnlyStreams()) {
+                if (!v.isUrl() || v.getUrl() == null) continue;
+                tracks.add(new Track(Track.VIDEO_ONLY, v.getItag(), v.getHeight(), v.getBitrate(), extOf(v), v.getCodec()));
+            }
+            for (AudioStream a : info.getAudioStreams()) {
+                if (!a.isUrl() || a.getUrl() == null) continue;
+                tracks.add(new Track(Track.AUDIO, a.getItag(), 0, a.getBitrate(), extOf(a), a.getCodec()));
+            }
+            List<Option> out = buildOptions(tracks);
+            if (out.isEmpty()) throw new Failure(Failure.Kind.EMPTY, "no downloadable links", null);
+            String title = info.getName() == null ? "" : info.getName();
+            for (Option o : out) o.title = title;
+            return out;
+        });
     }
 
     /** Looks up the stream links for a saved choice. Runs network calls: call from a worker thread. */
-    public static Resolved resolve(String pageUrl, String format) throws Exception {
-        if (format == null || format.indexOf(':') < 0) throw new Exception("no format chosen");
-        StreamInfo info = info(pageUrl);
-        String title = info.getName() == null ? "" : info.getName();
-        if (format.startsWith(FMT_MERGED)) {
-            String[] p = format.substring(FMT_MERGED.length()).split("\\+");
-            String v = urlOf(info, Integer.parseInt(p[0]));
-            String a = urlOf(info, Integer.parseInt(p[1]));
-            if (v == null || a == null) throw new Exception("stream links not found");
-            return new Resolved(v, a, "mp4", title, itagQuality(info, Integer.parseInt(p[0])));
-        }
-        int itag = Integer.parseInt(format.substring(format.indexOf(':') + 1));
-        String url = urlOf(info, itag);
-        if (url == null) throw new Exception("stream link not found");
-        String tag = format.startsWith(FMT_AUDIO) ? "audio" : itagQuality(info, itag);
-        return new Resolved(url, null, extOfItag(info, itag), title, tag);
+    public static Resolved resolve(String pageUrl, String format) throws Failure {
+        if (format == null || format.indexOf(':') < 0) throw new Failure(Failure.Kind.BAD_LINK, "no format chosen", null);
+        return withRetry(() -> {
+            StreamInfo info = info(pageUrl);
+            String title = info.getName() == null ? "" : info.getName();
+            if (format.startsWith(FMT_MERGED)) {
+                String[] p = format.substring(FMT_MERGED.length()).split("\\+");
+                String v = urlOf(info, Integer.parseInt(p[0]));
+                String a = urlOf(info, Integer.parseInt(p[1]));
+                if (v == null || a == null) throw new Failure(Failure.Kind.EMPTY, "stream links not found", null);
+                return new Resolved(v, a, "mp4", title, itagQuality(info, Integer.parseInt(p[0])));
+            }
+            int itag = Integer.parseInt(format.substring(format.indexOf(':') + 1));
+            String url = urlOf(info, itag);
+            if (url == null) throw new Failure(Failure.Kind.EMPTY, "stream link not found", null);
+            String tag = format.startsWith(FMT_AUDIO) ? "audio" : itagQuality(info, itag);
+            return new Resolved(url, null, extOfItag(info, itag), title, tag);
+        });
     }
 
     /** "720p" for a video stream of this info, "" when unknown. */

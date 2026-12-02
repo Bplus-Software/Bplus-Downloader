@@ -27,6 +27,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Bplus-Browser-1.0.25-debug.apk
-          gh release delete v1.0.25-test --yes --cleanup-tag 2>/dev/null || true
-          gh release create v1.0.25-test Bplus-Browser-1.0.25-debug.apk --target "$GITHUB_SHA" --prerelease --title "B+ Browser 1.0.25 (debug, untested)" --notes "Debug build of B+ Browser (new app id, installs next to B+ Downloader). Not tested on a real phone."
+          cp app/build/outputs/apk/debug/app-debug.apk Bplus-Browser-1.0.26-debug.apk
+          gh release delete v1.0.26-test --yes --cleanup-tag 2>/dev/null || true
+          gh release create v1.0.26-test Bplus-Browser-1.0.26-debug.apk --target "$GITHUB_SHA" --prerelease --title "B+ Browser 1.0.26 (debug, untested)" --notes "Debug build of B+ Browser (new app id, installs next to B+ Downloader). Not tested on a real phone."

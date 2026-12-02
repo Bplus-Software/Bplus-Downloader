@@ -220,18 +220,21 @@ public class Util {
                 ctx.getPackageName() + ".fileprovider", new File(loc));
     }
 
-    /** 0 ok, 1 file missing, 2 no app to open it. */
+    /** 0 ok, 1 file missing, 2 no app to open it. Never throws: a missing app is an answer, not a crash. */
     public static int openFile(Context ctx, DownloadStore.Item it) {
         String loc = locate(ctx, it);
         if (loc == null) return 1;
         try {
+            Uri uri = viewUri(ctx, loc);
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
-            i.setDataAndType(viewUri(ctx, loc), mimeOf(it.name));
+            i.setDataAndType(uri, mimeOf(it.name));
+            // clip data makes the read grant reach the app the chooser hands the file to
+            i.setClipData(android.content.ClipData.newRawUri("", uri));
             i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
             return 0;
-        } catch (Exception e) {
+        } catch (Throwable t) {
             return 2;
         }
     }
@@ -247,20 +250,27 @@ public class Util {
         }
     }
 
-    public static void openFolder(Context ctx) {
+    /**
+     * Opens the B+ Downloader folder in the system files app. Falls back to the system downloads
+     * list. Returns 0 when something opened, 2 when nothing could be opened. Never throws.
+     */
+    public static int openFolder(Context ctx) {
         try {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
             i.setDataAndType(Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"
                     + Uri.encode("Download/" + FOLDER)), "vnd.android.document/directory");
             i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
-        } catch (Exception e) {
+            return 0;
+        } catch (Throwable first) {
             try {
                 android.content.Intent i = new android.content.Intent(
                         android.app.DownloadManager.ACTION_VIEW_DOWNLOADS);
                 i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
                 ctx.startActivity(i);
-            } catch (Exception ignored) {
+                return 0;
+            } catch (Throwable second) {
+                return 2;
             }
         }
     }

@@ -1,12 +1,80 @@
 package com.bplus.downloader;
 
 import org.junit.Test;
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException;
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
+import org.schabi.newpipe.extractor.exceptions.ParsingException;
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException;
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException;
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
 
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.*;
 
 public class YtResolverTest {
+
+    @Test
+    public void extraParamsAndOtherHostsStillGiveTheVideo() {
+        assertEquals("dQw4w9WgXcQ", YtResolver.videoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123abc&index=3"));
+        assertEquals("dQw4w9WgXcQ", YtResolver.videoId("https://www.youtube.com/watch?list=PL123abc&v=dQw4w9WgXcQ"));
+        assertEquals("dQw4w9WgXcQ", YtResolver.videoId("https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"));
+        assertEquals("abcDEF12345", YtResolver.videoId("https://www.youtube.com/shorts/abcDEF12345?feature=share"));
+        assertEquals("abcDEF12345", YtResolver.videoId("  https://youtu.be/abcDEF12345  "));
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                YtResolver.canonical("https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=9"));
+        assertEquals("https://www.youtube.com/watch?v=abcDEF12345",
+                YtResolver.canonical("https://www.youtube.com/shorts/abcDEF12345?feature=share"));
+    }
+
+    @Test
+    public void errorsMapToReasons() {
+        assertEquals(YtResolver.Failure.Kind.RATE_LIMIT,
+                YtResolver.classify(new ReCaptchaException("x", "https://www.youtube.com/watch?v=abcDEF12345")).kind);
+        assertEquals(YtResolver.Failure.Kind.RATE_LIMIT,
+                YtResolver.classify(new SignInConfirmNotBotException("sign in to confirm you're not a bot")).kind);
+        assertEquals(YtResolver.Failure.Kind.AGE,
+                YtResolver.classify(new AgeRestrictedContentException("age")).kind);
+        assertEquals(YtResolver.Failure.Kind.PRIVATE,
+                YtResolver.classify(new PrivateContentException("private")).kind);
+        assertEquals(YtResolver.Failure.Kind.LIVE,
+                YtResolver.classify(new ContentNotAvailableException("This premiere starts soon")).kind);
+        assertEquals(YtResolver.Failure.Kind.UNAVAILABLE,
+                YtResolver.classify(new ContentNotAvailableException("removed")).kind);
+        assertEquals(YtResolver.Failure.Kind.NETWORK,
+                YtResolver.classify(new IOException("unreachable")).kind);
+        assertEquals(YtResolver.Failure.Kind.CONSENT,
+                YtResolver.classify(new ParsingException("Please accept the consent form")).kind);
+        assertEquals(YtResolver.Failure.Kind.PARSE,
+                YtResolver.classify(new ParsingException("unexpected layout")).kind);
+        assertEquals(YtResolver.Failure.Kind.OTHER,
+                YtResolver.classify(new IllegalStateException("boom")).kind);
+    }
+
+    @Test
+    public void onlyPassingProblemsAreRetried() {
+        assertTrue(YtResolver.classify(new IOException("x")).retryable());
+        assertTrue(YtResolver.classify(new ParsingException("x")).retryable());
+        assertFalse(YtResolver.classify(new ReCaptchaException("x", "u")).retryable());
+        assertFalse(YtResolver.classify(new AgeRestrictedContentException("x")).retryable());
+        assertFalse(YtResolver.classify(new ContentNotAvailableException("removed")).retryable());
+    }
+
+    @Test
+    public void cookiesKeepTheirNamesAndDoNotDuplicate() {
+        YtDownloader.remember(Arrays.asList("VISITOR_INFO1_LIVE=abc123; Path=/; Secure", "SOCS=CAI; Path=/; Domain=.youtube.com"));
+        String stored = YtDownloader.withStored(null);
+        assertTrue(stored, stored.contains("VISITOR_INFO1_LIVE=abc123"));
+        assertTrue(stored, stored.contains("SOCS=CAI"));
+        String merged = YtDownloader.withStored("SOCS=CAE=");
+        assertTrue(merged, merged.startsWith("SOCS=CAE="));
+        assertFalse(merged, merged.contains("SOCS=CAI"));
+        assertTrue(merged, merged.contains("VISITOR_INFO1_LIVE=abc123"));
+        YtDownloader.remember(Arrays.asList("VISITOR_INFO1_LIVE=deleted; Path=/"));
+        assertFalse(YtDownloader.withStored(null).contains("VISITOR_INFO1_LIVE"));
+    }
 
     @Test
     public void videoIdFromWatchShortsAndShortLinks() {

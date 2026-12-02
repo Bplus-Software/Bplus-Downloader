@@ -87,6 +87,16 @@
     <string name="download_started">Download started</string>
     <string name="yt_looking_up">Looking up YouTube formats…</string>
     <string name="yt_failed">Could not read this YouTube page. Try again.</string>
+    <string name="yt_reason_rate">YouTube asked to slow down or to confirm you are not a bot. Wait a few minutes and try again.</string>
+    <string name="yt_reason_consent">YouTube showed a consent page. Open this video once in the browser, accept, then try again.</string>
+    <string name="yt_reason_age">This video is age restricted, so it cannot be read here.</string>
+    <string name="yt_reason_live">This is a live stream or a premiere. You can download it after it ends.</string>
+    <string name="yt_reason_private">This video is private.</string>
+    <string name="yt_reason_unavailable">This video is not available (removed, or blocked in your country).</string>
+    <string name="yt_reason_network">No connection to YouTube. Check the internet and try again.</string>
+    <string name="yt_reason_empty">No download links were found for this video. Try again in a minute.</string>
+    <string name="yt_reason_parse">YouTube changed how its page looks, so it could not be read. Try again later.</string>
+    <string name="no_folder_app">No app can open this folder</string>
     <string name="download_start_failed">Could not start this download. Please try again.</string>
     <string name="type_audio">Audio file</string>
     <string name="type_video">Video file</string>

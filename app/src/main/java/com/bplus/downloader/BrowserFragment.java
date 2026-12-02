@@ -45,6 +45,7 @@ public class BrowserFragment extends Fragment {
         int blockedCount = 0;
         boolean bannerShown = false;
         String host = "";
+        volatile String lastUrl;  // newest address the page reported, including YouTube's in-page moves
     }
 
     private final List<Tab> tabs = new ArrayList<>();
@@ -776,6 +777,7 @@ public class BrowserFragment extends Fragment {
             tab.bannerShown = false;
             tab.host = safeHost(url);
             tab.pendingUrl = null;
+            if (url != null) tab.lastUrl = url;
             saveSession();
             try {
                 android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(
@@ -805,6 +807,7 @@ public class BrowserFragment extends Fragment {
          */
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            if (url != null) tab.lastUrl = url;
             try {
                 if (!isActive()) return;
                 ui.post(() -> {
@@ -937,9 +940,9 @@ public class BrowserFragment extends Fragment {
     private void showQualitySheet() {
         Tab t = tab();
         if (t == null) return;
-        String ytPage = t.web == null ? null : t.web.getUrl();
+        String ytPage = YtResolver.isYouTubeUrl(t.lastUrl) ? t.lastUrl : (t.web == null ? null : t.web.getUrl());
         if (YtResolver.isYouTubeUrl(ytPage)) {
-            showYouTubeSheet(ytPage, t.web.getTitle());
+            showYouTubeSheet(ytPage, t.web == null ? null : t.web.getTitle());
             return;
         }
         List<String> urls;
@@ -970,19 +973,26 @@ public class BrowserFragment extends Fragment {
         if (getActivity() == null) return;
         Toast.makeText(getActivity(), R.string.yt_looking_up, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            List<YtResolver.Option> found;
+            List<YtResolver.Option> found = null;
+            YtResolver.Failure.Kind why = null;
             try {
                 found = YtResolver.options(page);
+                if (found == null || found.isEmpty()) why = YtResolver.Failure.Kind.EMPTY;
+            } catch (YtResolver.Failure f) {
+                // the reason is shown to the member; the full error goes to the log only
+                android.util.Log.e("BplusYt", "format lookup failed: " + f.kind, f);
+                why = f.kind;
             } catch (Throwable e) {
                 // engine failures (missing classes, network, page changes) must not close the app
                 android.util.Log.e("BplusYt", "format lookup failed", e);
-                found = null;
+                why = YtResolver.Failure.Kind.OTHER;
             }
             List<YtResolver.Option> res = found;
+            YtResolver.Failure.Kind reason = why;
             ui.post(() -> {
                 if (getActivity() == null) return;
                 if (res == null || res.isEmpty()) {
-                    Toast.makeText(getActivity(), R.string.yt_failed, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(getActivity(), ytReason(reason), Toast.LENGTH_LONG).show();
                     return;
                 }
                 List<Option> options = new ArrayList<>();
@@ -1001,6 +1011,23 @@ public class BrowserFragment extends Fragment {
                 openDownloadDialog(options);
             });
         }, "yt-formats").start();
+    }
+
+    /** The short reason the member sees when a YouTube page cannot be read. */
+    private static int ytReason(YtResolver.Failure.Kind kind) {
+        if (kind == null) return R.string.yt_failed;
+        switch (kind) {
+            case RATE_LIMIT: return R.string.yt_reason_rate;
+            case CONSENT: return R.string.yt_reason_consent;
+            case AGE: return R.string.yt_reason_age;
+            case LIVE: return R.string.yt_reason_live;
+            case PRIVATE: return R.string.yt_reason_private;
+            case UNAVAILABLE: return R.string.yt_reason_unavailable;
+            case NETWORK: return R.string.yt_reason_network;
+            case EMPTY: return R.string.yt_reason_empty;
+            case PARSE: return R.string.yt_reason_parse;
+            default: return R.string.yt_failed;
+        }
     }
 
     /** Same url can appear in several YouTube choices, so the format is part of the key. */
