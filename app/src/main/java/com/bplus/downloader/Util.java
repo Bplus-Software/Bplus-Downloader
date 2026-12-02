@@ -217,7 +217,7 @@ public class Util {
     private static Uri viewUri(Context ctx, String loc) {
         if (loc.startsWith("content:")) return Uri.parse(loc);
         return androidx.core.content.FileProvider.getUriForFile(ctx,
-                "com.bplus.downloader.fileprovider", new File(loc));
+                ctx.getPackageName() + ".fileprovider", new File(loc));
     }
 
     /** 0 ok, 1 file missing, 2 no app to open it. */

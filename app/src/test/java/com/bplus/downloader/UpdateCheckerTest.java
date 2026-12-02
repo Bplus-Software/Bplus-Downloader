@@ -29,6 +29,16 @@ public class UpdateCheckerTest {
     }
 
     @Test
+    public void onlyThisAppsApksAreConsidered() {
+        assertTrue(UpdateChecker.isOwnApk("Bplus-Browser-1.0.24-debug.apk"));
+        assertTrue(UpdateChecker.isOwnApk("bplus-browser-1.0.25.apk"));
+        assertFalse(UpdateChecker.isOwnApk("Bplus-Downloader-1.0.23-debug.apk"));
+        assertFalse(UpdateChecker.isOwnApk("bplus-downloader-1.0.21.apk"));
+        assertFalse(UpdateChecker.isOwnApk("SHA256SUMS.txt"));
+        assertFalse(UpdateChecker.isOwnApk(null));
+    }
+
+    @Test
     public void findsChecksumForTheNamedApk() {
         String h1 = "a7c9edf2ccc3dffbce08ad4eb2dbc977e2fdc2c9b6b441f4a73495164fec2191";
         String h2 = "0000000000000000000000000000000000000000000000000000000000000001";

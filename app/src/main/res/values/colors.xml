@@ -10,4 +10,5 @@
     <color name="green">#FF22C55E</color>
     <color name="red">#FFEF4444</color>
     <color name="border">#FF303540</color>
+    <color name="launcher_background">#FFFF6A13</color>
 </resources>

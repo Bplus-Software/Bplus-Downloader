@@ -34,6 +34,9 @@ import java.util.Locale;
  * Checks GitHub releases for a newer version (pre-releases included, matching
  * the other B+ apps) and offers to download and install the APK.
  *
+ * Only APK assets named for this app (bplus-browser-*.apk) are considered, so the
+ * releases of the older B+ Downloader app (a different package) are never offered.
+ *
  * An update is installed only when all of these hold: the APK and its checksum
  * file come from https on github.com (or its asset hosts), the APK's SHA-256 matches
  * the release's SHA256SUMS line, and the APK has the same package name and signing
@@ -44,6 +47,8 @@ public class UpdateChecker {
     private static final String RELEASES_API =
             "https://api.github.com/repos/Bplus-Software/Bplus-Downloader/releases?per_page=5";
     private static final long MAX_SUMS_BYTES = 64 * 1024;
+    /** File-name prefix of this app's APKs. The old B+ Downloader APKs use another prefix. */
+    private static final String OWN_APK_PREFIX = "bplus-browser-";
     private static Handler ui() { return new Handler(Looper.getMainLooper()); }
 
     public static void checkInBackground(Context ctx) {
@@ -108,7 +113,7 @@ public class UpdateChecker {
                 JSONObject asset = assets.getJSONObject(a);
                 String name = asset.optString("name", "");
                 String url = asset.optString("browser_download_url", "");
-                if (name.endsWith(".apk") && apkName == null) {
+                if (isOwnApk(name) && apkName == null) {
                     apkName = name;
                     apkUrl = url;
                 } else if (name.startsWith("SHA256SUMS") && name.endsWith(".txt")) {
@@ -151,6 +156,13 @@ public class UpdateChecker {
     }
 
     // ---------------------------------------------------------------- pure checks
+
+    /** Pure: true for an APK file name that belongs to this app (case-insensitive). */
+    static boolean isOwnApk(String fileName) {
+        if (fileName == null) return false;
+        String n = fileName.toLowerCase(Locale.US);
+        return n.startsWith(OWN_APK_PREFIX) && n.endsWith(".apk");
+    }
 
     /** Pure: https on github.com or one of GitHub's download hosts only. */
     static boolean isTrustedUrl(String url) {
@@ -210,7 +222,7 @@ public class UpdateChecker {
                 //noinspection ResultOfMethodCallIgnored
                 out.delete();
                 if (!tmp.renameTo(out)) throw new Exception("cannot stage update");
-                Uri uri = FileProvider.getUriForFile(ctx, "com.bplus.downloader.fileprovider", out);
+                Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", out);
                 Intent install = new Intent(Intent.ACTION_VIEW);
                 install.setDataAndType(uri, "application/vnd.android.package-archive");
                 install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);

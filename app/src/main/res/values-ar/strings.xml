@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">B+ للتحميل</string>
+    <string name="app_name">B+ Browser</string>
     <string name="tab_browser">المتصفح</string>
     <string name="tab_downloads">التحميلات</string>
     <string name="address_hint">ابحث أو اكتب العنوان</string>
@@ -168,11 +168,11 @@
     <string name="torrent_choose_file">اختر ملف torrent…</string>
     <string name="torrent_wifi_only">التورنت على واي فاي فقط</string>
     <string name="torrent_seed">استمرار المشاركة بعد انتهاء التنزيل</string>
-    <string name="torrent_note">باقي الأشخاص في التورنت يقدروا يشوفوا عنوان IP بتاعك. المسؤولية عليك فيما تنزّله. B+ Downloader لا يفحص محتوى التورنت.</string>
+    <string name="torrent_note">باقي الأشخاص في التورنت يقدروا يشوفوا عنوان IP بتاعك. المسؤولية عليك فيما تنزّله. B+ Browser لا يفحص محتوى التورنت.</string>
     <string name="torrent_upload_limit">حد الرفع</string>
     <string name="torrent_dht">استخدام DHT (إيجاد الأقران بدون متتبّع)</string>
     <string name="torrent_warn_title">قبل استخدام التورنت</string>
-    <string name="torrent_warn_text">التورنت يوصّلك بأشخاص آخرين وهم يشوفوا عنوان IP بتاعك. نزّل بس اللي من حقك تنزّله، والمسؤولية عليك. B+ Downloader لا يفحص محتوى التورنت ولا يخفي عنوانك.</string>
+    <string name="torrent_warn_text">التورنت يوصّلك بأشخاص آخرين وهم يشوفوا عنوان IP بتاعك. نزّل بس اللي من حقك تنزّله، والمسؤولية عليك. B+ Browser لا يفحص محتوى التورنت ولا يخفي عنوانك.</string>
     <string name="torrent_warn_ok">فهمت</string>
     <string name="torrent_added">تمت إضافة التورنت</string>
     <string name="torrent_dup">التورنت ده موجود بالفعل في القائمة</string>

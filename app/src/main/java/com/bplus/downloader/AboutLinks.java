@@ -15,6 +15,6 @@ public final class AboutLinks {
             {"B+ Offline Share", "https://github.com/Bplus-Software/Bplus-Offline-Share"},
             {"B+ Windows Tweaks", "https://github.com/Bplus-Software/Bplus-windows-tweaks"},
             {"B+ CAD Tools", "https://github.com/Bplus-Software/Bplus-Cad-Tools"},
-            {"B+ Downloader", "https://github.com/Bplus-Software/Bplus-Downloader"},
+            {"B+ Browser", "https://github.com/Bplus-Software/Bplus-Downloader"},
     };
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">B+ Downloader</string>
+    <string name="app_name">B+ Browser</string>
     <string name="tab_browser">Browser</string>
     <string name="tab_downloads">Downloads</string>
     <string name="address_hint">Search or enter address</string>
@@ -168,11 +168,11 @@
     <string name="torrent_choose_file">Choose a .torrent file…</string>
     <string name="torrent_wifi_only">Torrents on Wi-Fi only</string>
     <string name="torrent_seed">Keep sharing after a download finishes</string>
-    <string name="torrent_note">Other people in the swarm can see your IP address. You are responsible for what you download. B+ Downloader does not check torrent content.</string>
+    <string name="torrent_note">Other people in the swarm can see your IP address. You are responsible for what you download. B+ Browser does not check torrent content.</string>
     <string name="torrent_upload_limit">Upload limit</string>
     <string name="torrent_dht">Use DHT (find peers without a tracker)</string>
     <string name="torrent_warn_title">Before you use torrents</string>
-    <string name="torrent_warn_text">Torrents connect you to other people. They can see your IP address. Only download what you have the right to download; the responsibility is yours. B+ Downloader does not check or scan torrent content, and it does not hide your address.</string>
+    <string name="torrent_warn_text">Torrents connect you to other people. They can see your IP address. Only download what you have the right to download; the responsibility is yours. B+ Browser does not check or scan torrent content, and it does not hide your address.</string>
     <string name="torrent_warn_ok">I understand</string>
     <string name="torrent_added">Torrent added</string>
     <string name="torrent_dup">This torrent is already in the list</string>

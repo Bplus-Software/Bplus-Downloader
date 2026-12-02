@@ -58,14 +58,14 @@ public class AboutActivity extends Activity {
         setContentView(outer);
 
         // logo + name + version
-        TextView logo = text("B+", 0xFF2F7DFF, 34, true);
+        TextView logo = text("B+", 0xFFFF6A13, 34, true);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(round(0xFF21252E, 24, 0xFF2F7DFF, 2));
+        logo.setBackground(round(0xFF21252E, 24, 0xFFFF6A13, 2));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(88), dp(88));
         llp.gravity = Gravity.CENTER_HORIZONTAL;
         llp.setMargins(0, dp(8), 0, dp(10));
         root.addView(logo, llp);
-        TextView name = text("B+ Downloader", 0xFFF0F2F5, 22, true);
+        TextView name = text(getString(R.string.app_name), 0xFFF0F2F5, 22, true);
         name.setGravity(Gravity.CENTER);
         root.addView(name);
         TextView ver = text(getString(R.string.about_version) + " " + versionName(), 0xFF969CA4, 14, false);
