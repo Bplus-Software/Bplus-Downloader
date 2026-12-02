@@ -54,6 +54,8 @@ public class DownloadService extends Service {
         i.putExtra("url", item.url);
         i.putExtra("name", item.name);
         i.putExtra("kind", item.kind);
+        i.putExtra("referer", item.referer);
+        i.putExtra("format", item.format);
         start(ctx, i);
     }
 
@@ -99,6 +101,9 @@ public class DownloadService extends Service {
                     it.url = intent.getStringExtra("url");
                     it.name = intent.getStringExtra("name");
                     it.kind = intent.getStringExtra("kind");
+                    it.referer = intent.getStringExtra("referer");
+                    it.format = intent.getStringExtra("format");
+                    it.total = -1; // unknown until the server answers
                     it.createdAt = System.currentTimeMillis();
                 }
                 it.error = null;
@@ -155,7 +160,7 @@ public class DownloadService extends Service {
             }
             case ACTION_DELETE: {
                 DownloadTask t = running.get(id);
-                if (t != null) t.pause();
+                if (t != null) t.cancel(); // stops it without writing its row back
                 DownloadStore.Item gone = id != null ? store.get(id) : null;
                 if (gone != null && DownloadStore.KIND_TORRENT.equals(gone.kind)) TorrentManager.remove(this, gone);
                 store.delete(id);

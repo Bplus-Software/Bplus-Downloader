@@ -14,4 +14,45 @@ public class UpdateCheckerTest {
         assertTrue(UpdateChecker.compareVersions("2.0", "1.9.9") > 0);
         assertEquals(0, UpdateChecker.compareVersions("1.0", "1.0.0"));
     }
+
+    @Test
+    public void onlyHttpsGithubUrlsAreTrusted() {
+        assertTrue(UpdateChecker.isTrustedUrl(
+                "https://github.com/Bplus-Software/Bplus-Downloader/releases/download/v1/app.apk"));
+        assertTrue(UpdateChecker.isTrustedUrl("https://objects.githubusercontent.com/x/app.apk"));
+        assertFalse(UpdateChecker.isTrustedUrl("http://github.com/x/app.apk"));
+        assertFalse(UpdateChecker.isTrustedUrl("https://evil.example.com/app.apk"));
+        assertFalse(UpdateChecker.isTrustedUrl("https://github.com.evil.example/app.apk"));
+        assertFalse(UpdateChecker.isTrustedUrl("file:///data/app.apk"));
+        assertFalse(UpdateChecker.isTrustedUrl(""));
+        assertFalse(UpdateChecker.isTrustedUrl(null));
+    }
+
+    @Test
+    public void findsChecksumForTheNamedApk() {
+        String h1 = "a7c9edf2ccc3dffbce08ad4eb2dbc977e2fdc2c9b6b441f4a73495164fec2191";
+        String h2 = "0000000000000000000000000000000000000000000000000000000000000001";
+        String sums = h1 + "  bplus-downloader-1.0.10.apk\r\n" + h2 + " *other.apk\n";
+        assertEquals(h1, UpdateChecker.findSha256(sums, "bplus-downloader-1.0.10.apk"));
+        assertEquals(h2, UpdateChecker.findSha256(sums, "other.apk"));
+        assertNull(UpdateChecker.findSha256(sums, "missing.apk"));
+        assertNull(UpdateChecker.findSha256("nothex  bplus-downloader-1.0.10.apk", "bplus-downloader-1.0.10.apk"));
+        assertNull(UpdateChecker.findSha256(null, "x.apk"));
+    }
+
+    @Test
+    public void checksumCaseIsNormalised() {
+        String upper = "A7C9EDF2CCC3DFFBCE08AD4EB2DBC977E2FDC2C9B6B441F4A73495164FEC2191";
+        assertEquals(upper.toLowerCase(java.util.Locale.US),
+                UpdateChecker.findSha256(upper + "  app.apk", "app.apk"));
+    }
+
+    @Test
+    public void signersMustMatchExactly() {
+        assertTrue(UpdateChecker.sameSigners(new String[]{"aa"}, new String[]{"aa"}));
+        assertFalse(UpdateChecker.sameSigners(new String[]{"aa"}, new String[]{"bb"}));
+        assertFalse(UpdateChecker.sameSigners(new String[]{"aa"}, new String[]{"aa", "bb"}));
+        assertFalse(UpdateChecker.sameSigners(new String[0], new String[0]));
+        assertFalse(UpdateChecker.sameSigners(null, new String[]{"aa"}));
+    }
 }

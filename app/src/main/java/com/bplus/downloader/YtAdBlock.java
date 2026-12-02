@@ -91,6 +91,30 @@ public class YtAdBlock {
         return js;
     }
 
+    /**
+     * Pure: YouTube ad endpoints (ad pages, ad stats, mid-roll info, ad tiers).
+     * Only youtube.com hosts are matched. Video bytes (googlevideo) are never
+     * matched, because an ad segment cannot be told apart from video there.
+     */
+    static boolean isYtAdRequest(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.US);
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false;
+        String host = FilterEngine.hostOf(lower);
+        if (!(host.equals("youtube.com") || host.endsWith(".youtube.com"))) return false;
+        int q = lower.indexOf('?');
+        String rest = lower.substring(lower.indexOf("://") + 3);
+        int slash = rest.indexOf('/');
+        String path = slash < 0 ? "/" : rest.substring(slash);
+        int pq = path.indexOf('?');
+        if (pq >= 0) path = path.substring(0, pq);
+        if (path.startsWith("/pagead/") || path.startsWith("/api/stats/ads")
+                || path.startsWith("/get_midroll")) return true;
+        if (q < 0) return false;
+        String query = "&" + lower.substring(q + 1);
+        return query.contains("&ctier=") || query.contains("&adformat=");
+    }
+
     /** Pure: rename YouTube's ad fields in JSON/HTML text so the player ignores them. */
     static String stripAdKeys(String text) {
         return text.replaceAll(

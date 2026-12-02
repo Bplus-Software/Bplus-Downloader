@@ -14,6 +14,7 @@ public class DownloadStore extends SQLiteOpenHelper {
     public static final String KIND_DIRECT = "direct";
     public static final String KIND_HLS = "hls";
     public static final String KIND_TORRENT = "torrent";
+    public static final String KIND_YT = "yt";
 
     public static final String ST_QUEUED = "queued";
     public static final String ST_RUNNING = "running";
@@ -35,6 +36,8 @@ public class DownloadStore extends SQLiteOpenHelper {
         public String error;
         public long createdAt;
         public String file;      // content:// uri or absolute path of the saved file
+        public String referer;   // page the link came from; sent as Referer for signed links
+        public String format;    // YouTube choice, e.g. "v:18", "m:137+140", "a:140"; null otherwise
         // runtime only
         public transient long speed;
     }
@@ -47,14 +50,14 @@ public class DownloadStore extends SQLiteOpenHelper {
     }
 
     private DownloadStore(Context ctx) {
-        super(ctx, "downloads.db", null, 3);
+        super(ctx, "downloads.db", null, 5);
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE downloads(" +
                 "id TEXT PRIMARY KEY, url TEXT, name TEXT, kind TEXT, state TEXT," +
-                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER, file TEXT)");
+                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER, file TEXT, referer TEXT)");
         createBrowseTables(db);
     }
 
@@ -69,6 +72,8 @@ public class DownloadStore extends SQLiteOpenHelper {
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createBrowseTables(db);
         if (oldV < 3) db.execSQL("ALTER TABLE downloads ADD COLUMN file TEXT");
+        if (oldV < 4) db.execSQL("ALTER TABLE downloads ADD COLUMN referer TEXT");
+        if (oldV < 5) db.execSQL("ALTER TABLE downloads ADD COLUMN format TEXT");
     }
 
     public synchronized void insert(Item it) {
@@ -84,6 +89,8 @@ public class DownloadStore extends SQLiteOpenHelper {
         v.put("error", it.error);
         v.put("created", it.createdAt);
         v.put("file", it.file);
+        v.put("referer", it.referer);
+        v.put("format", it.format);
         getWritableDatabase().insertWithOnConflict("downloads", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
@@ -202,6 +209,10 @@ public class DownloadStore extends SQLiteOpenHelper {
         it.createdAt = c.getLong(9);
         int fi = c.getColumnIndex("file");
         it.file = fi >= 0 ? c.getString(fi) : null;
+        int ri = c.getColumnIndex("referer");
+        it.referer = ri >= 0 ? c.getString(ri) : null;
+        int fmi = c.getColumnIndex("format");
+        it.format = fmi >= 0 ? c.getString(fmi) : null;
         return it;
     }
 }

@@ -1,6 +1,11 @@
 package com.bplus.downloader;
 
 import android.content.Context;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.webkit.CookieManager;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -9,6 +14,8 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -32,6 +39,9 @@ public class DownloadTask {
     private final DownloadStore store;
     private final DownloadStore.Item item;
     private volatile boolean paused = false;
+    private volatile boolean cancelled = false;
+    /** Bytes already counted by earlier passes of the same download (YouTube merges two). */
+    private long passBase = 0;
 
     /** Shared throttle: bytes-per-second budget refilled by time, 0 = unlimited. */
     private static final Object THROTTLE_LOCK = new Object();
@@ -50,23 +60,24 @@ public class DownloadTask {
     public void run() {
         try {
             item.state = DownloadStore.ST_RUNNING;
-            store.update(item);
+            save();
             DownloadService.notifyChanged(ctx);
             if (DownloadStore.KIND_HLS.equals(item.kind)) runHls();
+            else if (DownloadStore.KIND_YT.equals(item.kind)) runYt();
             else runDirect();
         } catch (PausedException e) {
             if (!DownloadStore.ST_WAITING_WIFI.equals(item.state))
                 item.state = DownloadStore.ST_PAUSED;
-            store.update(item);
+            save();
         } catch (ProtectedException e) {
             item.state = DownloadStore.ST_ERROR;
             item.error = "protected";
-            store.update(item);
+            save();
         } catch (Exception e) {
             if (!paused) {
                 item.state = DownloadStore.ST_ERROR;
                 item.error = e.getClass().getSimpleName() + ": " + e.getMessage();
-                store.update(item);
+                save();
             }
         } finally {
             DownloadService.notifyChanged(ctx);
@@ -84,14 +95,14 @@ public class DownloadTask {
     private void checkNetwork() throws PausedException {
         while (Prefs.wifiOnly() && !Util.isUnmetered(ctx)) {
             item.state = DownloadStore.ST_WAITING_WIFI;
-            store.update(item);
+            save();
             DownloadService.notifyChanged(ctx);
             try { Thread.sleep(4000); } catch (InterruptedException ignored) {}
             checkPaused();
         }
         if (DownloadStore.ST_WAITING_WIFI.equals(item.state)) {
             item.state = DownloadStore.ST_RUNNING;
-            store.update(item);
+            save();
             DownloadService.notifyChanged(ctx);
         }
     }
@@ -161,7 +172,7 @@ public class DownloadTask {
             item.name = Util.guessFilename(item.url, probe.disposition);
         boolean multi = probe.ranges && probe.length > 0 && Prefs.parts() > 1;
         item.resumable = probe.ranges && probe.length > 0;
-        store.update(item);
+        save();
         DownloadService.notifyChanged(ctx);
 
         File dir = new File(ctx.getCacheDir(), "dl/" + item.id);
@@ -180,7 +191,7 @@ public class DownloadTask {
         item.downloaded = probe.length > 0 ? probe.length : item.downloaded;
         item.file = Util.lastSaved.get();
         item.state = DownloadStore.ST_DONE;
-        store.update(item);
+        save();
         DownloadService.notifyChanged(ctx);
         DownloadService.notifyDone(ctx, item);
     }
@@ -260,23 +271,59 @@ public class DownloadTask {
         }
     }
 
+    /**
+     * Pure: where a single-stream download should continue from. Only a server that
+     * honoured ranges in the probe gives a resumable file; anything else starts at 0.
+     */
+    static long resumeFrom(boolean resumable, long partLen, long total) {
+        if (!resumable || partLen <= 0) return 0;
+        if (total > 0 && partLen >= total) return 0; // stored copy is not trustworthy: start over
+        return partLen;
+    }
+
     private void downloadSingle(File dir) throws Exception {
         File partFile = new File(dir, "single.part");
-        // single-stream downloads are not resumable unless the server honoured
-        // ranges in the probe; restart from scratch on resume, honestly marked.
+        fetchTo(partFile, item.url, item.resumable, item.total);
+        try (FileInputStream in = new FileInputStream(partFile)) {
+            copyToPublic(in, item.name, null);
+        }
+    }
+
+    /**
+     * Downloads src into partFile, continuing a partial file when the server honoured ranges.
+     * Progress is counted from passBase, so a second pass does not reset the bar.
+     */
+    private void fetchTo(File partFile, String src, boolean resumable, long expected) throws Exception {
         int attempt = 0;
         while (true) {
             checkPaused();
             checkNetwork();
+            long have = resumeFrom(resumable, partFile.exists() ? partFile.length() : 0, expected);
             HttpURLConnection c = null;
             try {
-                c = open(item.url);
+                c = open(src);
+                if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
                 int code = c.getResponseCode();
+                if (have > 0 && code == 416) {
+                    // the server no longer agrees with our partial copy: start over
+                    partFile.delete();
+                    continue;
+                }
                 if (code >= 400) throw new Exception("HTTP " + code);
+                boolean partial = have > 0 && code == 206;
+                if (partial) {
+                    String cr = c.getHeaderField("Content-Range");
+                    if (cr == null || !cr.startsWith("bytes " + have + "-")) {
+                        partFile.delete();
+                        throw new Exception("range mismatch");
+                    }
+                }
                 long len = c.getContentLengthLong();
-                if (len > 0 && item.total < 0) { item.total = len; store.update(item); }
+                if (len > 0 && item.total < 0) { item.total = len; save(); }
+                // a 200 answer to a range request means the whole file follows: truncate
+                item.downloaded = passBase + (partial ? have : 0);
                 try (InputStream in = c.getInputStream();
-                     FileOutputStream out = new FileOutputStream(partFile, item.resumable && partFile.exists())) {
+                     FileOutputStream out = new FileOutputStream(partFile, partial)) {
                     byte[] buf = new byte[16384];
                     int n;
                     while ((n = in.read(buf)) >= 0) {
@@ -286,7 +333,7 @@ public class DownloadTask {
                         throttle(n);
                     }
                 }
-                break;
+                return;
             } catch (PausedException e) {
                 throw e;
             } catch (Exception e) {
@@ -297,9 +344,126 @@ public class DownloadTask {
                 if (c != null) c.disconnect();
             }
         }
-        try (FileInputStream in = new FileInputStream(partFile)) {
-            copyToPublic(in, item.name, null);
+    }
+
+    // ------------------------------------------------------------------ YouTube
+
+    /**
+     * A YouTube choice: one stream as is, or a video-only stream and an audio stream that
+     * are merged into one MP4. Links are looked up now, since they expire.
+     */
+    private void runYt() throws Exception {
+        checkNetwork();
+        YtResolver.Resolved r = YtResolver.resolve(item.url, item.format);
+        if (item.name == null || item.name.isEmpty())
+            item.name = YtResolver.fileName(r.title, r.ext);
+        File dir = new File(ctx.getCacheDir(), "dl/" + item.id);
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+
+        if (r.audioUrl == null) {
+            Probe p = probe(r.videoUrl);
+            item.total = p.length;
+            item.resumable = p.ranges && p.length > 0;
+            save();
+            DownloadService.notifyChanged(ctx);
+            passBase = 0;
+            File part = new File(dir, "single.part");
+            fetchTo(part, r.videoUrl, item.resumable, p.length);
+            try (FileInputStream in = new FileInputStream(part)) {
+                copyToPublic(in, item.name, r.ext.equals("m4a") ? "audio/mp4" : null);
+            }
+        } else {
+            Probe pv = probe(r.videoUrl);
+            Probe pa = probe(r.audioUrl);
+            long vLen = pv.length, aLen = pa.length;
+            item.total = vLen > 0 && aLen > 0 ? vLen + aLen : -1;
+            item.resumable = pv.ranges && pa.ranges && vLen > 0 && aLen > 0;
+            save();
+            DownloadService.notifyChanged(ctx);
+            File vf = new File(dir, "video.part");
+            File af = new File(dir, "audio.part");
+            passBase = 0;
+            if (!(vLen > 0 && vf.length() == vLen)) fetchTo(vf, r.videoUrl, item.resumable, vLen);
+            passBase = Math.max(0, vLen);
+            item.downloaded = passBase;
+            if (!(aLen > 0 && af.length() == aLen)) fetchTo(af, r.audioUrl, item.resumable, aLen);
+            File merged = new File(dir, "merged.mp4");
+            mux(vf, af, merged);
+            try (FileInputStream in = new FileInputStream(merged)) {
+                copyToPublic(in, item.name, "video/mp4");
+            }
         }
+
+        cleanup(dir);
+        item.file = Util.lastSaved.get();
+        item.state = DownloadStore.ST_DONE;
+        save();
+        DownloadService.notifyChanged(ctx);
+        DownloadService.notifyDone(ctx, item);
+    }
+
+    /**
+     * Joins a video-only MP4 (AVC) and an M4A (AAC) into one MP4 without re-encoding.
+     * Samples are written in time order so the muxer does not have to hold a whole track.
+     */
+    static void mux(File video, File audio, File out) throws Exception {
+        MediaExtractor ve = new MediaExtractor();
+        MediaExtractor ae = new MediaExtractor();
+        MediaMuxer muxer = null;
+        boolean ok = false;
+        try {
+            ve.setDataSource(video.getAbsolutePath());
+            ae.setDataSource(audio.getAbsolutePath());
+            int vt = trackOf(ve, "video/");
+            int at = trackOf(ae, "audio/");
+            if (vt < 0 || at < 0) throw new Exception("merge: no video or audio track");
+            ve.selectTrack(vt);
+            ae.selectTrack(at);
+            muxer = new MediaMuxer(out.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int vo = muxer.addTrack(ve.getTrackFormat(vt));
+            int ao = muxer.addTrack(ae.getTrackFormat(at));
+            muxer.start();
+
+            ByteBuffer buf = ByteBuffer.allocate(4 << 20);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean vDone = false, aDone = false;
+            while (!vDone || !aDone) {
+                boolean takeVideo = !vDone && (aDone || ve.getSampleTime() <= ae.getSampleTime());
+                MediaExtractor ex = takeVideo ? ve : ae;
+                int n = ex.readSampleData(buf, 0);
+                if (n < 0) {
+                    if (takeVideo) vDone = true; else aDone = true;
+                    continue;
+                }
+                info.offset = 0;
+                info.size = n;
+                info.presentationTimeUs = ex.getSampleTime();
+                info.flags = (ex.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                        ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                muxer.writeSampleData(takeVideo ? vo : ao, buf, info);
+                ex.advance();
+            }
+            ok = true;
+        } finally {
+            ve.release();
+            ae.release();
+            if (muxer != null) {
+                try { muxer.stop(); } catch (Exception ignored) {}
+                muxer.release();
+            }
+            if (!ok) //noinspection ResultOfMethodCallIgnored
+                out.delete();
+        }
+    }
+
+    private static int trackOf(MediaExtractor ex, String mimePrefix) {
+        for (int i = 0; i < ex.getTrackCount(); i++) {
+            MediaFormat f = ex.getTrackFormat(i);
+            String mime = f.getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith(mimePrefix)) return i;
+        }
+        return -1;
     }
 
     private void mergeParts(File dir, int parts, long length) throws Exception {
@@ -359,7 +523,7 @@ public class DownloadTask {
             item.name = Util.ensureExt(Util.guessFilename(item.url, null), ".ts");
         item.resumable = true;
         item.total = -1; // HLS size is not knowable up front; UI shows unknown
-        store.update(item);
+        save();
         DownloadService.notifyChanged(ctx);
 
         File dir = new File(ctx.getCacheDir(), "dl/" + item.id);
@@ -367,13 +531,21 @@ public class DownloadTask {
         dir.mkdirs();
         File outFile = new File(dir, "video.ts");
         File idxFile = new File(dir, "seg.idx");
-        long idx = readOffset(idxFile, outFile);
-
-        for (long i = idx; i < pl.segments.size(); i++) {
+        long[] st = parseHlsState(readText(idxFile));
+        long have = outFile.exists() ? outFile.length() : 0;
+        if (st[0] > pl.segments.size() || st[1] > have) st = new long[]{0, 0};
+        // drop any bytes of a segment that was cut short before the last commit
+        try (RandomAccessFile f = new RandomAccessFile(outFile, "rw")) {
+            f.setLength(st[1]);
+        }
+        item.downloaded = st[1];
+        long committed = st[1];
+        for (int i = (int) st[0]; i < pl.segments.size(); i++) {
             checkPaused();
             checkNetwork();
-            downloadSegment(pl.segments.get((int) i), outFile);
-            writeOffset(idxFile, i + 1);
+            downloadSegment(pl.segments.get(i), outFile, committed);
+            committed = outFile.length();
+            writeText(idxFile, (i + 1) + "," + committed);
         }
 
         try (FileInputStream in = new FileInputStream(outFile)) {
@@ -382,12 +554,30 @@ public class DownloadTask {
         cleanup(dir);
         item.file = Util.lastSaved.get();
         item.state = DownloadStore.ST_DONE;
-        store.update(item);
+        save();
         DownloadService.notifyChanged(ctx);
         DownloadService.notifyDone(ctx, item);
     }
 
-    private void downloadSegment(String segUrl, File outFile) throws Exception {
+    /** Pure: "segmentsDone,committedBytes" from seg.idx; {0,0} when missing or malformed. */
+    static long[] parseHlsState(String s) {
+        try {
+            String[] p = s.trim().split(",");
+            if (p.length != 2) return new long[]{0, 0};
+            long seg = Long.parseLong(p[0].trim());
+            long bytes = Long.parseLong(p[1].trim());
+            if (seg < 0 || bytes < 0) return new long[]{0, 0};
+            return new long[]{seg, bytes};
+        } catch (Exception e) {
+            return new long[]{0, 0};
+        }
+    }
+
+    /**
+     * Writes one segment at the committed end of video.ts. Each attempt starts by cutting
+     * the file back to the committed length, so a half-written segment never stays in the output.
+     */
+    private void downloadSegment(String segUrl, File outFile, long committed) throws Exception {
         int attempt = 0;
         while (true) {
             checkPaused();
@@ -398,7 +588,9 @@ public class DownloadTask {
                 int code = c.getResponseCode();
                 if (code >= 400) throw new Exception("HTTP " + code);
                 try (InputStream in = c.getInputStream();
-                     FileOutputStream out = new FileOutputStream(outFile, true)) {
+                     RandomAccessFile out = new RandomAccessFile(outFile, "rw")) {
+                    out.setLength(committed);
+                    out.seek(committed);
                     byte[] buf = new byte[16384];
                     int n;
                     while ((n = in.read(buf)) >= 0) {
@@ -428,7 +620,40 @@ public class DownloadTask {
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestProperty("User-Agent", USER_AGENT);
+        // signed or logged-in links need the same cookies and page the browser had
+        String cookie = CookieManager.getInstance().getCookie(u);
+        if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+        if (item.referer != null && !item.referer.isEmpty()) c.setRequestProperty("Referer", item.referer);
         return c;
+    }
+
+    /** Saves the item unless the user deleted it while this task was still running. */
+    private void save() {
+        if (!cancelled) store.update(item);
+    }
+
+    /** Stops the task and keeps it from writing its row back after a delete. */
+    public void cancel() {
+        cancelled = true;
+        paused = true;
+    }
+
+    private static String readText(File f) {
+        if (!f.exists()) return "";
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[(int) Math.min(f.length(), 256)];
+            int r = in.read(b);
+            return r > 0 ? new String(b, 0, r, StandardCharsets.UTF_8) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void writeText(File f, String s) {
+        try (FileOutputStream out = new FileOutputStream(f)) {
+            out.write(s.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
     }
 
     private long lastProgressFlush = 0;
@@ -446,26 +671,29 @@ public class DownloadTask {
         }
         if (now - lastProgressFlush >= 700) {
             lastProgressFlush = now;
-            store.update(item);
+            save();
             DownloadService.notifyChanged(ctx);
         }
     }
 
-    private static long readOffset(File offFile, File dataFile) {
+    /** Bytes of a part file that are safe to keep; 0 when the data file is gone. */
+    static long readOffset(File offFile, File dataFile) {
+        if (!dataFile.exists()) return 0;
+        long dataLen = dataFile.length();
         try {
             if (offFile.exists()) {
-                byte[] b = new byte[(int) offFile.length()];
+                byte[] b = new byte[(int) Math.min(offFile.length(), 64)];
                 try (FileInputStream in = new FileInputStream(offFile)) {
                     int r = in.read(b);
                     if (r > 0) {
-                        long off = Long.parseLong(new String(b, 0, r).trim());
-                        return Math.min(off, dataFile.exists() ? dataFile.length() : off);
+                        long off = Long.parseLong(new String(b, 0, r, StandardCharsets.UTF_8).trim());
+                        return Math.max(0, Math.min(off, dataLen));
                     }
                 }
             }
         } catch (Exception ignored) {
         }
-        return dataFile.exists() ? dataFile.length() : 0;
+        return dataLen;
     }
 
     private static void writeOffset(File offFile, long off) {

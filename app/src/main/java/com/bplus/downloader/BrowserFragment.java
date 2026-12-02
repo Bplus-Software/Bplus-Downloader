@@ -234,6 +234,7 @@ public class BrowserFragment extends Fragment {
             }
             Option o = new Option();
             o.url = u;
+            o.referer = t.web == null ? null : t.web.getUrl();
             o.kind = DownloadStore.KIND_DIRECT;
             o.name = Util.guessFilename(u, cd);
             o.label = o.name;
@@ -369,7 +370,8 @@ public class BrowserFragment extends Fragment {
         badge.setVisibility(t.blockedCount > 0 ? View.VISIBLE : View.GONE);
         badge.setText(String.valueOf(Math.min(t.blockedCount, 99)));
         banner.setVisibility(View.GONE);
-        downloadBtn.setVisibility(t.media.isEmpty() ? View.GONE : View.VISIBLE);
+        downloadBtn.setVisibility(t.media.isEmpty() && !YtResolver.isYouTubeUrl(t.web.getUrl())
+                ? View.GONE : View.VISIBLE);
         refreshStar();
     }
 
@@ -726,6 +728,13 @@ public class BrowserFragment extends Fragment {
                 updateBadge(tab);
                 return AdBlocker.emptyResponse();
             }
+            // YouTube ad endpoints (pagead, ad stats, mid-roll info, ad tiers)
+            if (Prefs.adBlock() && Prefs.ytBlock() && !req.isForMainFrame()
+                    && !Prefs.adblockDisabledFor(tab.host) && YtAdBlock.isYtAdRequest(url)) {
+                tab.blockedCount++;
+                updateBadge(tab);
+                return AdBlocker.emptyResponse();
+            }
             // filter-list rules (EasyList-style); never for the page itself
             if (Prefs.adBlock() && !req.isForMainFrame() && !Prefs.adblockDisabledFor(tab.host)) {
                 java.util.Map<String, String> hd = req.getRequestHeaders();
@@ -806,6 +815,9 @@ public class BrowserFragment extends Fragment {
                 view.evaluateJavascript(YtAdBlock.script(view.getContext()), null);
             }
             sniffVideos(tab);
+            if (YtResolver.isYouTubeUrl(url) && tab() == tab) {
+                ui.post(() -> downloadBtn.setVisibility(View.VISIBLE));
+            }
             if (isActive()) {
                 updateBadge(tab);
                 ui.post(() -> refreshStar());
@@ -895,21 +907,30 @@ public class BrowserFragment extends Fragment {
         String label;
         String name;
         String url;
-        String kind;   // direct | hls
+        String referer; // page the media was found on
+        String kind;   // direct | hls | yt
+        String format; // YouTube choice (see YtResolver); null otherwise
         long size = -1;
     }
 
     private void showQualitySheet() {
         Tab t = tab();
         if (t == null) return;
+        String ytPage = t.web == null ? null : t.web.getUrl();
+        if (YtResolver.isYouTubeUrl(ytPage)) {
+            showYouTubeSheet(ytPage, t.web.getTitle());
+            return;
+        }
         List<String> urls;
         synchronized (t.media) { urls = new ArrayList<>(t.media); }
         if (urls.isEmpty() || getActivity() == null) return;
 
         List<Option> options = new ArrayList<>();
+        String page = t.web == null ? null : t.web.getUrl();
         for (String u : urls) {
             Option o = new Option();
             o.url = u;
+            o.referer = page;
             if (u.toLowerCase(Locale.US).contains(".m3u8")) {
                 o.kind = DownloadStore.KIND_HLS;
                 o.label = "HLS";
@@ -921,6 +942,45 @@ public class BrowserFragment extends Fragment {
             options.add(o);
         }
         openDownloadDialog(options);
+    }
+
+    /** YouTube watch, shorts or youtu.be page: lists the choices on a worker thread, then opens the dialog. */
+    private void showYouTubeSheet(String page, String pageTitle) {
+        if (getActivity() == null) return;
+        Toast.makeText(getActivity(), R.string.yt_looking_up, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<YtResolver.Option> found;
+            try {
+                found = YtResolver.options(page);
+            } catch (Exception e) {
+                found = null;
+            }
+            List<YtResolver.Option> res = found;
+            ui.post(() -> {
+                if (getActivity() == null) return;
+                if (res == null || res.isEmpty()) {
+                    Toast.makeText(getActivity(), R.string.yt_failed, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                List<Option> options = new ArrayList<>();
+                for (YtResolver.Option y : res) {
+                    Option o = new Option();
+                    o.kind = DownloadStore.KIND_YT;
+                    o.url = YtResolver.canonical(page);
+                    o.referer = YtResolver.REFERER;
+                    o.format = y.format;
+                    o.label = y.label;
+                    o.name = YtResolver.fileName(pageTitle, y.ext);
+                    options.add(o);
+                }
+                openDownloadDialog(options);
+            });
+        }, "yt-formats").start();
+    }
+
+    /** Same url can appear in several YouTube choices, so the format is part of the key. */
+    private static String optKey(Option o) {
+        return o.url + "|" + o.format;
     }
 
     private void openDownloadDialog(List<Option> options) {
@@ -1095,7 +1155,9 @@ public class BrowserFragment extends Fragment {
             DownloadStore.Item it = new DownloadStore.Item();
             it.id = DownloadService.newId();
             it.url = o.url;
+            it.referer = o.referer;
             it.kind = o.kind;
+            it.format = o.format;
             it.name = o.kind.equals(DownloadStore.KIND_HLS)
                     ? Util.ensureExt("video-" + it.id, ".ts")
                     : (o.name != null ? o.name : Util.guessFilename(o.url, null));
@@ -1125,6 +1187,7 @@ public class BrowserFragment extends Fragment {
                                 Option vo = new Option();
                                 vo.kind = DownloadStore.KIND_HLS;
                                 vo.url = v.url;
+                                vo.referer = o.referer;
                                 vo.label = M3U8.shortLabel(v.label);
                                 resolved.add(at, vo);
                                 at++;
@@ -1132,7 +1195,7 @@ public class BrowserFragment extends Fragment {
                         } else if (pl.live) {
                             o.label = o.label + " (live)";
                         }
-                    } else if (o.size <= 0) {
+                    } else if (o.size <= 0 && !DownloadStore.KIND_YT.equals(o.kind)) {
                         java.net.HttpURLConnection c = (java.net.HttpURLConnection)
                                 new java.net.URL(o.url).openConnection();
                         c.setRequestMethod("HEAD");
@@ -1148,12 +1211,12 @@ public class BrowserFragment extends Fragment {
             }
             ui.post(() -> {
                 if (!dialog.isShowing()) return;
-                String keep = sel[0] >= 0 && sel[0] < options.size() ? options.get(sel[0]).url : null;
+                String keep = sel[0] >= 0 && sel[0] < options.size() ? optKey(options.get(sel[0])) : null;
                 options.clear();
                 options.addAll(resolved);
                 int ni = 0;
                 for (int k = 0; k < options.size(); k++)
-                    if (options.get(k).url.equals(keep)) ni = k;
+                    if (optKey(options.get(k)).equals(keep)) ni = k;
                 sel[0] = ni;
                 render.run();
             });

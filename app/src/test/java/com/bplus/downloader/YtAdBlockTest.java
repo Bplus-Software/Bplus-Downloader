@@ -67,4 +67,24 @@ public class YtAdBlockTest {
         String json = "{\"myAdPlacementsNote\":1}";
         assertEquals(json, YtAdBlock.stripAdKeys(json));
     }
+
+    @Test
+    public void adEndpointsMatch() {
+        assertTrue(YtAdBlock.isYtAdRequest("https://www.youtube.com/pagead/viewthroughconversion/123"));
+        assertTrue(YtAdBlock.isYtAdRequest("https://www.youtube.com/api/stats/ads?x=1"));
+        assertTrue(YtAdBlock.isYtAdRequest("https://www.youtube.com/get_midroll_info?v=abc"));
+        assertTrue(YtAdBlock.isYtAdRequest("https://www.youtube.com/watch?v=abc&ctier=A"));
+        assertTrue(YtAdBlock.isYtAdRequest("https://m.youtube.com/api/x?adformat=1_2"));
+    }
+
+    @Test
+    public void adEndpointsDoNotOverMatch() {
+        assertFalse(YtAdBlock.isYtAdRequest("https://www.youtube.com/watch?v=abc"));
+        assertFalse(YtAdBlock.isYtAdRequest("https://www.youtube.com/youtubei/v1/player?key=1"));
+        // video bytes are never matched, even with an ad format in the query
+        assertFalse(YtAdBlock.isYtAdRequest("https://rr1.googlevideo.com/videoplayback?adformat=1"));
+        assertFalse(YtAdBlock.isYtAdRequest("https://example.com/pagead/x"));
+        assertFalse(YtAdBlock.isYtAdRequest("https://youtube.com.evil.example/pagead/x"));
+        assertFalse(YtAdBlock.isYtAdRequest(null));
+    }
 }

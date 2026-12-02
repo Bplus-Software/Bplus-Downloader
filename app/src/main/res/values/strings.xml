@@ -85,6 +85,8 @@
     <string name="download_audio">Download audio</string>
     <string name="download_file">Download file</string>
     <string name="download_started">Download started</string>
+    <string name="yt_looking_up">Looking up YouTube formats…</string>
+    <string name="yt_failed">Could not read this YouTube page. Try again.</string>
     <string name="type_audio">Audio file</string>
     <string name="type_video">Video file</string>
     <string name="type_file">File</string>

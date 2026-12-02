@@ -1,11 +1,12 @@
 /* B+ Downloader: YouTube content blocking.
- * Two legitimate layers: (1) a property trap on the page's own initial player
- * config that strips ad fields from the parsed object (validated, try/catch),
- * and (2) cosmetic hiding of elements the site itself marks as ads, plus
- * pressing the Skip button the player itself shows.
- * Safety: no request interception, no response rewriting, no HTML rewriting.
- * A watchdog disables the trap for 24h and reloads once if the player fails
- * to start, so playback can never be permanently broken by this script. */
+ * Layers: (1) a property trap on the page's own initial player config that
+ * strips ad fields from the parsed object (validated, try/catch), (2) cosmetic
+ * hiding of elements the site itself marks as ads, (3) pressing the Skip button
+ * the player shows, and (4) while the player says an ad is playing, muting it
+ * and running it fast to its end (restored when the ad is gone).
+ * Safety: no request interception here, no response rewriting, no HTML rewriting.
+ * A watchdog turns the trap off for 2 hours and reloads once if the player
+ * fails to start, so playback can never be permanently broken by this script. */
 (function () {
     'use strict';
     if (window.__bplusYt) return;
@@ -15,7 +16,9 @@
     window.__bplusYt = true;
 
     var TRAP_KEY = 'bplusTrapOffUntil';
-    var DAY = 24 * 60 * 60 * 1000;
+    // how long the trap stays off after a failed start: short, so one bad
+    // start does not leave ads showing for a whole day
+    var TRAP_OFF_MS = 2 * 60 * 60 * 1000;
 
     function trapOff() {
         try {
@@ -25,7 +28,7 @@
     }
 
     function killAndReload() {
-        try { localStorage.setItem(TRAP_KEY, String(Date.now() + DAY)); } catch (e) {}
+        try { localStorage.setItem(TRAP_KEY, String(Date.now() + TRAP_OFF_MS)); } catch (e) {}
         try { location.reload(); } catch (e) {}
     }
 
@@ -83,21 +86,24 @@
     // trap for a day and reload once. Only reacts to a real error overlay or
     // a watch page with no video element at all - never to a paused video.
     if (trapOn) {
-        var checks = 0;
+        // An error must stay on screen for 4 checks in a row, and a watch page
+        // needs 25 s without any video element, before the trap is turned off.
+        var checks = 0, errorSeen = 0;
         var dog = setInterval(function () {
             checks++;
-            if (checks > 12) { clearInterval(dog); return; }
+            if (checks > 40) { clearInterval(dog); return; }
             try {
                 var err = document.querySelector('.ytp-error,'
                         + ' .ytp-player-error-message, ytm-player-error-message,'
                         + ' ytm-watch-error-message, [id*="player-error"]');
-                if (err && err.offsetParent !== null) {
+                errorSeen = (err && err.offsetParent !== null) ? errorSeen + 1 : 0;
+                if (errorSeen >= 4) {
                     clearInterval(dog);
                     killAndReload();
                     return;
                 }
                 var isWatch = /\/(watch|shorts)(\/|$|\?)/.test(location.pathname + location.search);
-                if (isWatch && checks >= 10 && !document.querySelector('video')) {
+                if (isWatch && checks >= 25 && !document.querySelector('video')) {
                     clearInterval(dog);
                     killAndReload();
                 }
@@ -160,7 +166,9 @@
         'ytm-in-feed-ad-layout-renderer', '.compact-ad', 'ytd-display-ad-renderer',
         'ytd-promoted-sparkles-web-renderer', 'ytd-ad-slot-renderer',
         'ytd-in-feed-ad-layout-renderer', 'ytd-companion-slot-renderer',
-        'ytd-banner-promo-renderer', 'masthead-ad', '#player-ads', '.ytd-ad-slot-renderer'
+        'ytd-banner-promo-renderer', 'masthead-ad', '#player-ads', '.ytd-ad-slot-renderer',
+        '.ytp-ad-image-overlay', '.ytp-ad-message-container', 'ytd-action-companion-ad-renderer',
+        'ytd-player-legacy-desktop-watch-ads-renderer', 'ytd-carousel-ad-renderer'
     ];
 
     try { if (RULES && RULES.selectors && RULES.selectors.length) AD_SEL = RULES.selectors.slice(0, 300); } catch (e) {}
@@ -214,6 +222,31 @@
         } catch (e) {}
     }
 
+    // While the player shows an ad (its own .ad-showing state): mute it, run it
+    // at 16x and jump to its end. The member's mute and speed come back when the
+    // ad is gone. Only acts on that state, so the real video is never touched.
+    var adSaved = null;
+    function speedThroughAd() {
+        try {
+            var v = document.querySelector('video');
+            if (!v) return;
+            var adOn = !!document.querySelector('.html5-video-player.ad-showing');
+            if (adOn) {
+                if (!adSaved) adSaved = { muted: v.muted, rate: v.playbackRate };
+                v.muted = true;
+                if (v.playbackRate !== 16) v.playbackRate = 16;
+                if (isFinite(v.duration) && v.duration > 1 && v.currentTime < v.duration - 1) {
+                    v.currentTime = v.duration - 0.1;
+                    diag.adSkips = (diag.adSkips || 0) + 1;
+                }
+            } else if (adSaved) {
+                v.muted = adSaved.muted;
+                v.playbackRate = adSaved.rate;
+                adSaved = null;
+            }
+        } catch (e) {}
+    }
+
     function sweep() {
         if (trapOn) {
             // repeated cleanup catches configs assigned before the trap landed
@@ -221,6 +254,7 @@
         }
         hideAdUi();
         clickSkip();
+        speedThroughAd();
     }
 
     try {

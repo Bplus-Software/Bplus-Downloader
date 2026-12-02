@@ -85,6 +85,8 @@
     <string name="download_audio">تحميل الصوت</string>
     <string name="download_file">تحميل الملف</string>
     <string name="download_started">بدأ التحميل</string>
+    <string name="yt_looking_up">جاري قراءة صيغ يوتيوب…</string>
+    <string name="yt_failed">ما قدرتش أقرأ صفحة يوتيوب دي. جرّب تاني.</string>
     <string name="type_audio">ملف صوت</string>
     <string name="type_video">ملف فيديو</string>
     <string name="type_file">ملف</string>
