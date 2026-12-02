@@ -36,6 +36,9 @@ import java.util.Locale;
  *
  * Only APK assets named for this app (bplus-browser-*.apk) are considered, so the
  * releases of the older B+ Downloader app (a different package) are never offered.
+ * A release needs an APK and a SHA256SUMS*.txt asset (lines "sha256  file-name", as
+ * sha256sum writes them). A release is offered only when its tag's version (v1.0.27-test
+ * counts as 1.0.27) is greater than the installed versionName.
  *
  * An update is installed only when all of these hold: the APK and its checksum
  * file come from https on github.com (or its asset hosts), the APK's SHA-256 matches
@@ -88,7 +91,10 @@ public class UpdateChecker {
         String sumsUrl;
     }
 
-    /** The newest release that has an APK and a checksum file on trusted hosts. */
+    /**
+     * The newest release that has an APK and a checksum file on trusted hosts.
+     * Pre-releases are accepted on purpose (the -test builds are pre-releases); drafts are skipped.
+     */
     private static Release latest() throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
         c.setConnectTimeout(10000);
@@ -116,7 +122,7 @@ public class UpdateChecker {
                 if (isOwnApk(name) && apkName == null) {
                     apkName = name;
                     apkUrl = url;
-                } else if (name.startsWith("SHA256SUMS") && name.endsWith(".txt")) {
+                } else if (isSumsName(name)) {
                     sumsUrl = url;
                 }
             }
@@ -135,10 +141,31 @@ public class UpdateChecker {
     private static boolean isNewer(Context ctx, String tag) {
         try {
             PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            return compareVersions(tag.replaceFirst("^[vV]", ""), pi.versionName) > 0;
+            return isNewerRelease(tag, pi.versionName);
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * Pure: the numeric version of a release tag or versionName, with a leading "v" and any
+     * suffix dropped: "v1.0.26-test" gives "1.0.26". Null when there is no plain version.
+     */
+    static String releaseVersion(String tag) {
+        if (tag == null) return null;
+        String v = tag.trim().replaceFirst("^[vV]", "").replaceFirst("[-+].*$", "");
+        return v.matches("[0-9]+(\\.[0-9]+)*") ? v : null;
+    }
+
+    /**
+     * Pure: true only when the release's version is greater than the installed versionName.
+     * A -test pre-release of the installed version is not newer than it.
+     */
+    static boolean isNewerRelease(String tag, String installedVersionName) {
+        String release = releaseVersion(tag);
+        String installed = releaseVersion(installedVersionName);
+        if (release == null || installed == null) return false;
+        return compareVersions(release, installed) > 0;
     }
 
     static int compareVersions(String a, String b) {
@@ -162,6 +189,11 @@ public class UpdateChecker {
         if (fileName == null) return false;
         String n = fileName.toLowerCase(Locale.US);
         return n.startsWith(OWN_APK_PREFIX) && n.endsWith(".apk");
+    }
+
+    /** Pure: true for the checksum file a release must carry: SHA256SUMS*.txt (e.g. SHA256SUMS.txt). */
+    static boolean isSumsName(String fileName) {
+        return fileName != null && fileName.startsWith("SHA256SUMS") && fileName.endsWith(".txt");
     }
 
     /** Pure: https on github.com or one of GitHub's download hosts only. */

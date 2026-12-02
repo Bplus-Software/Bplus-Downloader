@@ -10,8 +10,22 @@ android {
         applicationId "com.bplus.browser"
         minSdk 24
         targetSdk 34
-        versionCode 27
-        versionName "1.0.26"
+        versionCode 28
+        versionName "1.0.27"
+    }
+
+    signingConfigs {
+        // TEST-SIGNING KEY, public on purpose (see ci-test-keystore-README.txt in this folder).
+        // Every debug build, including the CI builds, is signed with this same key, so a
+        // newer debug build installs over an older one and the in-app updater accepts it.
+        // It is NOT a release key: do not use it for anything that is published as the real app.
+        debug {
+            storeFile file('ci-test.keystore')
+            storeType 'pkcs12'
+            storePassword 'bplus-ci-test'
+            keyAlias 'bplus-ci-test'
+            keyPassword 'bplus-ci-test'
+        }
     }
 
     buildTypes {
@@ -20,6 +34,7 @@ android {
         }
         debug {
             minifyEnabled false
+            signingConfig signingConfigs.debug
         }
     }
     packaging { jniLibs { useLegacyPackaging = true } }

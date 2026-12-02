@@ -65,4 +65,51 @@ public class UpdateCheckerTest {
         assertFalse(UpdateChecker.sameSigners(new String[0], new String[0]));
         assertFalse(UpdateChecker.sameSigners(null, new String[]{"aa"}));
     }
+    @Test
+    public void releaseTagsMapToTheirVersion() {
+        assertEquals("1.0.26", UpdateChecker.releaseVersion("v1.0.26-test"));
+        assertEquals("1.0.27", UpdateChecker.releaseVersion("v1.0.27-test"));
+        assertEquals("1.0.27", UpdateChecker.releaseVersion("V1.0.27"));
+        assertEquals("1.0.27", UpdateChecker.releaseVersion("1.0.27+build5"));
+        assertEquals("1.0.26", UpdateChecker.releaseVersion("1.0.26"));
+        assertNull(UpdateChecker.releaseVersion("nightly"));
+        assertNull(UpdateChecker.releaseVersion("v"));
+        assertNull(UpdateChecker.releaseVersion(""));
+        assertNull(UpdateChecker.releaseVersion(null));
+    }
+
+    @Test
+    public void offersOnlyReleasesNewerThanTheInstalledVersion() {
+        // the -test pre-release of the next version is newer
+        assertTrue(UpdateChecker.isNewerRelease("v1.0.27-test", "1.0.26"));
+        assertTrue(UpdateChecker.isNewerRelease("v1.0.10", "1.0.9"));
+        // the same version, or an older one, is not offered
+        assertFalse(UpdateChecker.isNewerRelease("v1.0.26-test", "1.0.26"));
+        assertFalse(UpdateChecker.isNewerRelease("v1.0.27-test", "1.0.27"));
+        assertFalse(UpdateChecker.isNewerRelease("v1.0.25-test", "1.0.26"));
+        // no usable version on either side is never offered
+        assertFalse(UpdateChecker.isNewerRelease("nightly", "1.0.26"));
+        assertFalse(UpdateChecker.isNewerRelease("v1.0.27-test", null));
+        assertFalse(UpdateChecker.isNewerRelease(null, "1.0.26"));
+    }
+
+    @Test
+    public void checksumFileMustBeSha256Sums() {
+        assertTrue(UpdateChecker.isSumsName("SHA256SUMS.txt"));
+        assertTrue(UpdateChecker.isSumsName("SHA256SUMS-1.0.27.txt"));
+        assertFalse(UpdateChecker.isSumsName("SHA256SUMS"));
+        assertFalse(UpdateChecker.isSumsName("sha256sums.sig"));
+        assertFalse(UpdateChecker.isSumsName("Bplus-Browser-1.0.27-debug.apk"));
+        assertFalse(UpdateChecker.isSumsName(null));
+    }
+
+    @Test
+    public void ciFileNamesAreAcceptedByTheChecker() {
+        String apk = "Bplus-Browser-1.0.27-debug.apk";
+        assertTrue(UpdateChecker.isOwnApk(apk));
+        assertTrue(UpdateChecker.isSumsName("SHA256SUMS.txt"));
+        String h = "a7c9edf2ccc3dffbce08ad4eb2dbc977e2fdc2c9b6b441f4a73495164fec2191";
+        // the line that sha256sum writes: hash, two spaces, file name
+        assertEquals(h, UpdateChecker.findSha256(h + "  " + apk + "\n", apk));
+    }
 }

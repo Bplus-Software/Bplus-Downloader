@@ -17,16 +17,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug --no-daemon
+      - name: Read version from app/build.gradle
+        run: |
+          VERSION=$(sed -n 's/.*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n 1)
+          test -n "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Version: $VERSION"
+      # Unit tests of the in-app updater, then the debug APK. Every debug build is signed
+      # with the committed test key (app/ci-test.keystore), so builds install over each other.
+      - run: gradle testDebugUnitTest --tests 'com.bplus.downloader.UpdateCheckerTest' assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: Bplus-Browser-debug-apk
           path: app/build/outputs/apk/debug/*.apk
-      - name: Publish pre-release with APK
+      - name: Check the APK is signed with the test key
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -n 1)
+          test -x "$APKSIGNER"
+          SIGNED=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
+          echo "$SIGNED" | grep -i 'SHA-256 digest'
+          echo "$SIGNED" | grep -qi '2f08720643657780169a45e24039f253ee1ad12acd8fb3f121d0187585f89d4e'
+      - name: Publish pre-release with APK and SHA256SUMS
         if: startsWith(github.ref, 'refs/heads/fix/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Bplus-Browser-1.0.26-debug.apk
-          gh release delete v1.0.26-test --yes --cleanup-tag 2>/dev/null || true
-          gh release create v1.0.26-test Bplus-Browser-1.0.26-debug.apk --target "$GITHUB_SHA" --prerelease --title "B+ Browser 1.0.26 (debug, untested)" --notes "Debug build of B+ Browser (new app id, installs next to B+ Downloader). Not tested on a real phone."
+          APK="Bplus-Browser-${VERSION}-debug.apk"
+          TAG="v${VERSION}-test"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          # SHA256SUMS.txt: one "sha256  file-name" line, the format the in-app updater reads.
+          sha256sum "$APK" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" "$APK" SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "B+ Browser ${VERSION} (debug, untested)" --notes "Debug build of B+ Browser (new app id, installs next to B+ Downloader). Signed with the public test key, so later builds update over this one. Not tested on a real phone."
