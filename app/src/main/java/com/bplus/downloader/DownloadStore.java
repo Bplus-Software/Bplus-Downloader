@@ -8,6 +8,8 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class DownloadStore extends SQLiteOpenHelper {
 
@@ -43,6 +45,32 @@ public class DownloadStore extends SQLiteOpenHelper {
     }
 
     private static DownloadStore instance;
+
+    /** Live speed per download id: {bytes per second, time it was last set}. Runtime only. */
+    private static final Map<String, long[]> LIVE = new ConcurrentHashMap<>();
+
+    /** Called by the engine each second while a download moves bytes; 0 clears it. */
+    public static void setLiveSpeed(String id, long bytesPerSec) {
+        if (id == null) return;
+        try {
+            if (bytesPerSec <= 0) LIVE.remove(id);
+            else LIVE.put(id, new long[]{bytesPerSec, System.currentTimeMillis()});
+        } catch (Throwable ignored) {
+            // speed is cosmetic; never let it break a download
+        }
+    }
+
+    /** The current speed, or 0 when nothing was reported in the last 3 seconds (a stalled download). */
+    public static long liveSpeed(String id) {
+        if (id == null) return 0;
+        long[] v = LIVE.get(id);
+        if (v == null) return 0;
+        if (System.currentTimeMillis() - v[1] > 3000) {
+            LIVE.remove(id);
+            return 0;
+        }
+        return v[0];
+    }
 
     public static synchronized DownloadStore get(Context ctx) {
         if (instance == null) instance = new DownloadStore(ctx.getApplicationContext());
@@ -236,6 +264,7 @@ public class DownloadStore extends SQLiteOpenHelper {
         it.referer = ri >= 0 ? c.getString(ri) : null;
         int fmi = c.getColumnIndex("format");
         it.format = fmi >= 0 ? c.getString(fmi) : null;
+        it.speed = liveSpeed(it.id);
         return it;
     }
 }

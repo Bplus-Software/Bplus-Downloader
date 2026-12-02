@@ -244,6 +244,7 @@ public class DownloadService extends Service {
             try {
                 task.run();
             } finally {
+                DownloadStore.setLiveSpeed(it.id, 0);
                 synchronized (DownloadService.this) {
                     running.remove(it.id);
                 }

@@ -359,6 +359,152 @@ public class DownloadTask {
 
     // ------------------------------------------------------------------ YouTube
 
+    /** Bytes per ranged request when a YouTube stream is fetched on several connections. */
+    private static final long CHUNK = 8L << 20;
+    private static final int CHUNK_THREADS = 6;
+    private volatile boolean chunkStop = false;
+
+    /**
+     * Fetches a YouTube stream on several ranged connections at once (faster than one
+     * connection). If that fails for a reason other than pause, it falls back to one connection.
+     */
+    private void fetchYtStream(File partFile, String src, boolean resumable, long expected) throws Exception {
+        if (!resumable || expected <= CHUNK || Prefs.parts() <= 1) {
+            fetchTo(partFile, src, resumable, expected);
+            return;
+        }
+        try {
+            fetchChunked(partFile, src, expected);
+        } catch (PausedException e) {
+            throw e;
+        } catch (Exception e) {
+            // the server did not like parallel ranges: one connection, as before
+            deleteTree(chunkDirOf(partFile));
+            fetchTo(partFile, src, resumable, expected);
+        }
+    }
+
+    /**
+     * Each chunk keeps its own file, so a paused or failed download continues where every
+     * chunk stopped. The chunks are joined in order into partFile at the end.
+     */
+    private void fetchChunked(File partFile, String src, long length) throws Exception {
+        File chunkDir = chunkDirOf(partFile);
+        //noinspection ResultOfMethodCallIgnored
+        chunkDir.mkdirs();
+        int count = (int) ((length + CHUNK - 1) / CHUNK);
+        long already = 0;
+        for (int i = 0; i < count; i++) {
+            File cf = new File(chunkDir, "c" + i);
+            if (cf.exists()) already += Math.min(cf.length(), chunkSize(i, length));
+        }
+        item.downloaded = passBase + already; // set before any worker starts
+        chunkStop = false;
+        int threads = Math.max(1, Math.min(Math.min(Prefs.parts(), CHUNK_THREADS), count));
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                long start = (long) i * CHUNK;
+                long end = start + chunkSize(i, length) - 1;
+                futures.add(pool.submit(new ChunkWorker(src, start, end, new File(chunkDir, "c" + i))));
+            }
+            for (Future<?> f : futures) f.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable c = e.getCause();
+            if (c instanceof PausedException) throw (PausedException) c;
+            if (c instanceof Exception) throw (Exception) c;
+            throw new Exception(c);
+        } finally {
+            chunkStop = true;
+            pool.shutdownNow();
+            // wait for the workers to leave their network reads before anything deletes files
+            pool.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS);
+        }
+
+        try (FileOutputStream out = new FileOutputStream(partFile, false)) {
+            byte[] buf = new byte[65536];
+            for (int i = 0; i < count; i++) {
+                try (FileInputStream in = new FileInputStream(new File(chunkDir, "c" + i))) {
+                    int n;
+                    while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+                }
+            }
+        }
+        deleteTree(chunkDir);
+    }
+
+    /** Pure: the size of chunk i of a file of this length. */
+    static long chunkSize(int i, long length) {
+        return Math.min(CHUNK, length - (long) i * CHUNK);
+    }
+
+    private static File chunkDirOf(File partFile) {
+        return new File(partFile.getParentFile(), partFile.getName() + ".chunks");
+    }
+
+    private static void deleteTree(File d) {
+        File[] files = d.listFiles();
+        if (files != null) for (File f : files) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        //noinspection ResultOfMethodCallIgnored
+        d.delete();
+    }
+
+    private class ChunkWorker implements Callable<Void> {
+        final String src;
+        final long start, end;
+        final File file;
+
+        ChunkWorker(String src, long start, long end, File file) {
+            this.src = src; this.start = start; this.end = end; this.file = file;
+        }
+
+        @Override
+        public Void call() throws Exception {
+            long want = end - start + 1;
+            long offset = file.exists() ? Math.min(file.length(), want) : 0;
+            int attempt = 0;
+            while (offset < want) {
+                checkPaused();
+                checkNetwork();
+                if (chunkStop) throw new Exception("stopped");
+                long before = offset;
+                HttpURLConnection c = null;
+                try {
+                    c = open(src);
+                    c.setRequestProperty("Range", "bytes=" + (start + offset) + "-" + end);
+                    int code = c.getResponseCode();
+                    if (code != 206) throw new Exception("HTTP " + code);
+                    try (InputStream in = c.getInputStream();
+                         FileOutputStream out = new FileOutputStream(file, true)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while (offset < want && (n = in.read(buf)) >= 0) {
+                            checkPaused();
+                            int take = (int) Math.min(n, want - offset);
+                            out.write(buf, 0, take);
+                            offset += take;
+                            addProgress(take);
+                            throttle(take);
+                        }
+                    }
+                    if (offset < want) throw new Exception("connection ended early");
+                } catch (PausedException e) {
+                    throw e;
+                } catch (Exception e) {
+                    if (paused) throw new PausedException();
+                    if (offset > before) attempt = 0; // progress made: the retry budget starts again
+                    if (++attempt > MAX_RETRIES) throw e;
+                    Thread.sleep(Math.min(30000, 2000L * attempt));
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+            return null;
+        }
+    }
+
     /**
      * A YouTube choice: one stream as is, or a video-only stream and an audio stream that
      * are merged into one MP4. Links are looked up now, since they expire.
@@ -366,8 +512,8 @@ public class DownloadTask {
     private void runYt() throws Exception {
         checkNetwork();
         YtResolver.Resolved r = YtResolver.resolve(item.url, item.format);
-        if (item.name == null || item.name.isEmpty())
-            item.name = YtResolver.fileName(r.title, r.ext);
+        // the extractor's title is the real video title; the sheet's placeholder name is replaced
+        item.name = YtResolver.fileName(r.title, r.tag, r.ext);
         File dir = new File(ctx.getCacheDir(), "dl/" + item.id);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -380,7 +526,7 @@ public class DownloadTask {
             DownloadService.notifyChanged(ctx);
             passBase = 0;
             File part = new File(dir, "single.part");
-            fetchTo(part, r.videoUrl, item.resumable, p.length);
+            fetchYtStream(part, r.videoUrl, item.resumable, p.length);
             try (FileInputStream in = new FileInputStream(part)) {
                 copyToPublic(in, item.name, r.ext.equals("m4a") ? "audio/mp4" : null);
             }
@@ -395,10 +541,10 @@ public class DownloadTask {
             File vf = new File(dir, "video.part");
             File af = new File(dir, "audio.part");
             passBase = 0;
-            if (!(vLen > 0 && vf.length() == vLen)) fetchTo(vf, r.videoUrl, item.resumable, vLen);
+            if (!(vLen > 0 && vf.length() == vLen)) fetchYtStream(vf, r.videoUrl, item.resumable, vLen);
             passBase = Math.max(0, vLen);
             item.downloaded = passBase;
-            if (!(aLen > 0 && af.length() == aLen)) fetchTo(af, r.audioUrl, item.resumable, aLen);
+            if (!(aLen > 0 && af.length() == aLen)) fetchYtStream(af, r.audioUrl, item.resumable, aLen);
             File merged = new File(dir, "merged.mp4");
             mux(vf, af, merged);
             try (FileInputStream in = new FileInputStream(merged)) {
@@ -675,8 +821,11 @@ public class DownloadTask {
         item.downloaded += n;
         speedWindowBytes += n;
         long now = System.currentTimeMillis();
-        if (now - speedWindowStart >= 1000) {
-            item.speed = speedWindowBytes * 1000 / Math.max(1, now - speedWindowStart);
+        if (speedWindowStart == 0) speedWindowStart = now; // first window starts at the first byte
+        long span = now - speedWindowStart;
+        if (span >= 1000) {
+            item.speed = speedWindowBytes * 1000 / Math.max(1, span);
+            DownloadStore.setLiveSpeed(item.id, item.speed);
             speedWindowStart = now;
             speedWindowBytes = 0;
         }

@@ -29,7 +29,7 @@ public class Util {
     }
 
     public static String formatSpeed(long bytesPerSec) {
-        return formatBytes(bytesPerSec) + "/s";
+        return formatBytes(Math.max(0, bytesPerSec)) + "/s"; // an unknown speed reads as 0 B/s, never "?/s"
     }
 
     public static boolean isUnmetered(Context ctx) {

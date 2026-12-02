@@ -799,6 +799,27 @@ public class BrowserFragment extends Fragment {
             injectYt(view);
         }
 
+        /**
+         * YouTube moves between pages inside the same document (no onPageFinished), and this
+         * callback runs for those history changes too: keep the download button in step with the new address.
+         */
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            try {
+                if (!isActive()) return;
+                ui.post(() -> {
+                    try {
+                        if (!isActive() || downloadBtn == null) return;
+                        downloadBtn.setVisibility(tab.media.isEmpty() && !YtResolver.isYouTubeUrl(url)
+                                ? View.GONE : View.VISIBLE);
+                    } catch (Throwable ignored) {
+                        // a button that stays as it was is harmless
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
+
         @Override
         public void onPageFinished(WebView view, String url) {
             ui.post(() -> swipe.setRefreshing(false));
@@ -972,7 +993,9 @@ public class BrowserFragment extends Fragment {
                     o.referer = YtResolver.REFERER;
                     o.format = y.format;
                     o.label = y.label;
-                    o.name = YtResolver.fileName(pageTitle, y.ext);
+                    // the video's own title from the extractor; the page title only as a fallback
+                    String title = y.title == null || y.title.isEmpty() ? pageTitle : y.title;
+                    o.name = YtResolver.fileName(title, y.tag, y.ext);
                     options.add(o);
                 }
                 openDownloadDialog(options);

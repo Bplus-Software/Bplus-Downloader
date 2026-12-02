@@ -30,16 +30,20 @@ public final class YtResolver {
 
     private static boolean inited = false;
 
-    /** One choice shown to the member. */
+    /** One choice shown to the member. title is the video's own title (set by options()). */
     public static final class Option {
         public final String label;
         public final String format;
         public final String ext;
+        /** Short quality tag for the file name: "720p" or "audio". */
+        public final String tag;
+        public String title = "";
 
-        Option(String label, String format, String ext) {
+        Option(String label, String format, String ext, String tag) {
             this.label = label;
             this.format = format;
             this.ext = ext;
+            this.tag = tag;
         }
     }
 
@@ -49,12 +53,14 @@ public final class YtResolver {
         public final String audioUrl;
         public final String ext;
         public final String title;
+        public final String tag;
 
-        Resolved(String videoUrl, String audioUrl, String ext, String title) {
+        Resolved(String videoUrl, String audioUrl, String ext, String title, String tag) {
             this.videoUrl = videoUrl;
             this.audioUrl = audioUrl;
             this.ext = ext;
             this.title = title;
+            this.tag = tag;
         }
     }
 
@@ -154,7 +160,10 @@ public final class YtResolver {
             if (!a.isUrl() || a.getUrl() == null) continue;
             tracks.add(new Track(Track.AUDIO, a.getItag(), 0, a.getBitrate(), extOf(a), a.getCodec()));
         }
-        return buildOptions(tracks);
+        List<Option> out = buildOptions(tracks);
+        String title = info.getName() == null ? "" : info.getName();
+        for (Option o : out) o.title = title;
+        return out;
     }
 
     /** Looks up the stream links for a saved choice. Runs network calls: call from a worker thread. */
@@ -167,12 +176,20 @@ public final class YtResolver {
             String v = urlOf(info, Integer.parseInt(p[0]));
             String a = urlOf(info, Integer.parseInt(p[1]));
             if (v == null || a == null) throw new Exception("stream links not found");
-            return new Resolved(v, a, "mp4", title);
+            return new Resolved(v, a, "mp4", title, itagQuality(info, Integer.parseInt(p[0])));
         }
         int itag = Integer.parseInt(format.substring(format.indexOf(':') + 1));
         String url = urlOf(info, itag);
         if (url == null) throw new Exception("stream link not found");
-        return new Resolved(url, null, extOfItag(info, itag), title);
+        String tag = format.startsWith(FMT_AUDIO) ? "audio" : itagQuality(info, itag);
+        return new Resolved(url, null, extOfItag(info, itag), title, tag);
+    }
+
+    /** "720p" for a video stream of this info, "" when unknown. */
+    private static String itagQuality(StreamInfo info, int itag) {
+        for (VideoStream v : info.getVideoStreams()) if (v.getItag() == itag) return qualityOf(v.getHeight());
+        for (VideoStream v : info.getVideoOnlyStreams()) if (v.getItag() == itag) return qualityOf(v.getHeight());
+        return "";
     }
 
     private static String urlOf(StreamInfo info, int itag) {
@@ -221,7 +238,7 @@ public final class YtResolver {
         Collections.sort(combined, byHeightThenBitrate);
         for (Track t : bestPerHeight(combined)) {
             out.add(new Option("Video " + t.height + "p, with sound (" + t.ext.toUpperCase(Locale.ROOT) + ")",
-                    FMT_COMBINED + t.itag, t.ext));
+                    FMT_COMBINED + t.itag, t.ext, qualityOf(t.height)));
         }
 
         Track bestM4a = null;
@@ -234,7 +251,7 @@ public final class YtResolver {
         if (bestM4a != null) {
             for (Track t : bestPerHeight(mp4Video)) {
                 out.add(new Option("Video " + t.height + "p, merged with sound (MP4)",
-                        FMT_MERGED + t.itag + "+" + bestM4a.itag, "mp4"));
+                        FMT_MERGED + t.itag + "+" + bestM4a.itag, "mp4", qualityOf(t.height)));
             }
         }
 
@@ -243,10 +260,15 @@ public final class YtResolver {
             if (t.ext.equals("webm") && (bestWebm == null || t.bitrate > bestWebm.bitrate)) bestWebm = t;
         }
         if (bestM4a != null) out.add(new Option("Audio only (M4A, about " + bestM4a.bitrate / 1000 + " kbps)",
-                FMT_AUDIO + bestM4a.itag, "m4a"));
+                FMT_AUDIO + bestM4a.itag, "m4a", "audio"));
         if (bestWebm != null) out.add(new Option("Audio only (WebM, about " + bestWebm.bitrate / 1000 + " kbps)",
-                FMT_AUDIO + bestWebm.itag, "webm"));
+                FMT_AUDIO + bestWebm.itag, "webm", "audio"));
         return out;
+    }
+
+    /** Pure: "720p", or "" when the height is unknown. */
+    static String qualityOf(int height) {
+        return height > 0 ? height + "p" : "";
     }
 
     /** Pure: keeps the first track per height; the list must already be sorted best first. */
@@ -262,10 +284,16 @@ public final class YtResolver {
 
     /** Pure: a safe file name from a page title ("Title - YouTube" gets its suffix removed). */
     static String fileName(String title, String ext) {
+        return fileName(title, "", ext);
+    }
+
+    /** Pure: as above, plus a quality tag before the extension: "Title (720p).mp4". */
+    static String fileName(String title, String tag, String ext) {
         String t = title == null ? "" : title.replaceAll("\\s+-\\s+YouTube\\s*$", "").trim();
         t = t.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         if (t.length() > 80) t = t.substring(0, 80).trim();
         if (t.isEmpty()) t = "youtube";
+        if (tag != null && !tag.isEmpty()) t = t + " (" + tag + ")";
         return t + "." + ext;
     }
 

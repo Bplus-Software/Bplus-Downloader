@@ -47,6 +47,22 @@ public class YtResolverTest {
     }
 
     @Test
+    public void fileNameAddsQualityTag() {
+        assertEquals("My video (720p).mp4", YtResolver.fileName("My video - YouTube", "720p", "mp4"));
+        assertEquals("My video (audio).m4a", YtResolver.fileName("My video", "audio", "m4a"));
+        assertEquals("My video.mp4", YtResolver.fileName("My video", "", "mp4"));
+        assertEquals("My video.mp4", YtResolver.fileName("My video", null, "mp4"));
+        assertEquals("youtube (360p).mp4", YtResolver.fileName("", "360p", "mp4"));
+        assertEquals("My video.mp4", YtResolver.fileName("My video", "mp4"));
+    }
+
+    @Test
+    public void qualityOfHeight() {
+        assertEquals("720p", YtResolver.qualityOf(720));
+        assertEquals("", YtResolver.qualityOf(0));
+    }
+
+    @Test
     public void itagsOfFormats() {
         assertArrayEquals(new int[]{18}, YtResolver.itagsOf("v:18"));
         assertArrayEquals(new int[]{140}, YtResolver.itagsOf("a:140"));
