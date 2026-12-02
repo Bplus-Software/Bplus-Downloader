@@ -435,11 +435,11 @@ public class DownloadTask {
              FileChannel dst = out.getChannel()) {
             for (int i = 0; i < count; i++) {
                 try (FileInputStream in = new FileInputStream(new File(chunkDir, "c" + i));
-                     FileChannel src = in.getChannel()) {
-                    long size = src.size();
+                     FileChannel part = in.getChannel()) {
+                    long size = part.size();
                     long pos = 0;
                     while (pos < size) {
-                        long moved = src.transferTo(pos, size - pos, dst);
+                        long moved = part.transferTo(pos, size - pos, dst);
                         if (moved <= 0) throw new java.io.IOException("chunk join stalled");
                         pos += moved;
                     }
