@@ -4,6 +4,8 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,21 +17,33 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Checks GitHub releases for a newer version (pre-releases included, matching
  * the other B+ apps) and offers to download and install the APK.
+ *
+ * An update is installed only when all of these hold: the APK and its checksum
+ * file come from https on github.com (or its asset hosts), the APK's SHA-256 matches
+ * the release's SHA256SUMS line, and the APK has the same package name and signing
+ * certificate as the installed app. Any failure deletes the download and installs nothing.
  */
 public class UpdateChecker {
 
     private static final String RELEASES_API =
             "https://api.github.com/repos/Bplus-Software/Bplus-Downloader/releases?per_page=5";
+    private static final long MAX_SUMS_BYTES = 64 * 1024;
     private static Handler ui() { return new Handler(Looper.getMainLooper()); }
 
     public static void checkInBackground(Context ctx) {
@@ -64,9 +78,12 @@ public class UpdateChecker {
 
     private static class Release {
         String tag;
+        String apkName;
         String apkUrl;
+        String sumsUrl;
     }
 
+    /** The newest release that has an APK and a checksum file on trusted hosts. */
     private static Release latest() throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
         c.setConnectTimeout(10000);
@@ -86,16 +103,26 @@ public class UpdateChecker {
             if (rel.optBoolean("draft")) continue;
             JSONArray assets = rel.optJSONArray("assets");
             if (assets == null) continue;
+            String apkName = null, apkUrl = null, sumsUrl = null;
             for (int a = 0; a < assets.length(); a++) {
                 JSONObject asset = assets.getJSONObject(a);
                 String name = asset.optString("name", "");
-                if (name.endsWith(".apk")) {
-                    Release out = new Release();
-                    out.tag = rel.optString("tag_name", "");
-                    out.apkUrl = asset.getString("browser_download_url");
-                    return out;
+                String url = asset.optString("browser_download_url", "");
+                if (name.endsWith(".apk") && apkName == null) {
+                    apkName = name;
+                    apkUrl = url;
+                } else if (name.startsWith("SHA256SUMS") && name.endsWith(".txt")) {
+                    sumsUrl = url;
                 }
             }
+            if (apkName == null || sumsUrl == null) continue;
+            if (!isTrustedUrl(apkUrl) || !isTrustedUrl(sumsUrl)) continue;
+            Release out = new Release();
+            out.tag = rel.optString("tag_name", "");
+            out.apkName = apkName;
+            out.apkUrl = apkUrl;
+            out.sumsUrl = sumsUrl;
+            return out;
         }
         return null;
     }
@@ -123,6 +150,44 @@ public class UpdateChecker {
         try { return Integer.parseInt(s.replaceAll("[^0-9].*$", "")); } catch (Exception e) { return 0; }
     }
 
+    // ---------------------------------------------------------------- pure checks
+
+    /** Pure: https on github.com or one of GitHub's download hosts only. */
+    static boolean isTrustedUrl(String url) {
+        if (url == null) return false;
+        try {
+            URL u = new URL(url);
+            if (!"https".equals(u.getProtocol())) return false;
+            String h = u.getHost().toLowerCase(Locale.US);
+            return h.equals("github.com") || h.endsWith(".githubusercontent.com");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Pure: the SHA-256 (lower case hex) for fileName from "hash  name" lines, or null. */
+    static String findSha256(String sums, String fileName) {
+        if (sums == null || fileName == null) return null;
+        for (String line : sums.split("\\r?\\n")) {
+            String[] p = line.trim().split("\\s+");
+            if (p.length != 2) continue;
+            String name = p[1].startsWith("*") ? p[1].substring(1) : p[1];
+            if (name.equals(fileName) && p[0].matches("[0-9a-fA-F]{64}")) {
+                return p[0].toLowerCase(Locale.US);
+            }
+        }
+        return null;
+    }
+
+    /** Pure: both sides non-empty and holding the same certificate digests. */
+    static boolean sameSigners(String[] installed, String[] downloaded) {
+        if (installed == null || downloaded == null || installed.length == 0 || downloaded.length == 0) return false;
+        List<String> a = Arrays.asList(installed), b = Arrays.asList(downloaded);
+        return a.containsAll(b) && b.containsAll(a);
+    }
+
+    // ---------------------------------------------------------------- install flow
+
     private static void prompt(Context ctx, Release r) {
         new AlertDialog.Builder(ctx)
                 .setTitle(ctx.getString(R.string.update_available, r.tag))
@@ -134,25 +199,95 @@ public class UpdateChecker {
     private static void downloadAndInstall(Context ctx, Release r) {
         ui().post(() -> Toast.makeText(ctx, R.string.update_downloading, Toast.LENGTH_SHORT).show());
         new Thread(() -> {
+            File tmp = new File(ctx.getCacheDir(), "update.apk.tmp");
             try {
+                String want = findSha256(fetchSums(r.sumsUrl), r.apkName);
+                if (want == null) throw new SecurityException("no checksum for the release file");
+                String got = downloadApk(r.apkUrl, tmp);
+                if (!want.equals(got)) throw new SecurityException("checksum mismatch");
+                if (!sameSigner(ctx, tmp)) throw new SecurityException("signature mismatch");
                 File out = new File(ctx.getCacheDir(), "update.apk");
-                HttpURLConnection c = (HttpURLConnection) new URL(r.apkUrl).openConnection();
-                c.setRequestProperty("User-Agent", "bplus-downloader");
-                try (InputStream in = c.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = in.read(buf)) >= 0) fos.write(buf, 0, n);
-                } finally {
-                    c.disconnect();
-                }
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+                if (!tmp.renameTo(out)) throw new Exception("cannot stage update");
                 Uri uri = FileProvider.getUriForFile(ctx, "com.bplus.downloader.fileprovider", out);
                 Intent install = new Intent(Intent.ACTION_VIEW);
                 install.setDataAndType(uri, "application/vnd.android.package-archive");
                 install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
                 ui().post(() -> ctx.startActivity(install));
             } catch (Exception e) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
                 ui().post(() -> Toast.makeText(ctx, R.string.update_error, Toast.LENGTH_SHORT).show());
             }
         }, "update-dl").start();
+    }
+
+    private static HttpURLConnection open(String url) throws Exception {
+        if (!isTrustedUrl(url)) throw new SecurityException("untrusted address");
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", "bplus-downloader");
+        return c;
+    }
+
+    private static String fetchSums(String url) throws Exception {
+        HttpURLConnection c = open(url);
+        try (InputStream in = c.getInputStream()) {
+            if (!isTrustedUrl(c.getURL().toString())) throw new SecurityException("untrusted redirect");
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() > MAX_SUMS_BYTES) throw new Exception("checksum file too large");
+            }
+            return new String(bo.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    /** Streams the APK to out and returns its SHA-256 as lower case hex. */
+    private static String downloadApk(String url, File out) throws Exception {
+        HttpURLConnection c = open(url);
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = c.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
+            if (!isTrustedUrl(c.getURL().toString())) throw new SecurityException("untrusted redirect");
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                fos.write(buf, 0, n);
+                md.update(buf, 0, n);
+            }
+        } finally {
+            c.disconnect();
+        }
+        return hex(md.digest());
+    }
+
+    private static boolean sameSigner(Context ctx, File apk) throws Exception {
+        PackageManager pm = ctx.getPackageManager();
+        String me = ctx.getPackageName();
+        PackageInfo newPi = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
+        if (newPi == null || !me.equals(newPi.packageName)) return false;
+        PackageInfo oldPi = pm.getPackageInfo(me, PackageManager.GET_SIGNATURES);
+        return sameSigners(certHashes(oldPi.signatures), certHashes(newPi.signatures));
+    }
+
+    private static String[] certHashes(Signature[] sigs) throws Exception {
+        if (sigs == null) return new String[0];
+        String[] out = new String[sigs.length];
+        for (int i = 0; i < sigs.length; i++) {
+            out[i] = hex(MessageDigest.getInstance("SHA-256").digest(sigs[i].toByteArray()));
+        }
+        return out;
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 2);
+        for (byte x : b) sb.append(String.format(Locale.US, "%02x", x));
+        return sb.toString();
     }
 }

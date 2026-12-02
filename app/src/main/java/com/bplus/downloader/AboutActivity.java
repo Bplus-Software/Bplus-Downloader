@@ -89,35 +89,6 @@ public class AboutActivity extends Activity {
         pr.addView(prayer);
         root.addView(pr, cardLp());
 
-        // programs
-        root.addView(sectionTitle(getString(R.string.about_programs)));
-        for (int i = 0; i < AboutLinks.APPS.length; i++) {
-            final String url = AboutLinks.APPS[i][1];
-            boolean cur = i == AboutLinks.APPS.length - 1;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(14), dp(12), dp(14), dp(12));
-            row.setBackground(round(0xFF1A1D24, 14, cur ? 0xFF2F7DFF : 0, cur ? 2 : 0));
-            TextView chip = text("GitHub", 0xFF2F7DFF, 13, true);
-            chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(14), dp(6), dp(14), dp(6));
-            chip.setBackground(round(0, 16, 0xFF2F7DFF, 2));
-            row.addView(chip);
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(dp(12), 0, 0, 0);
-            TextView n = text(AboutLinks.APPS[i][0], 0xFFF0F2F5, 16, true);
-            n.setGravity(Gravity.END);
-            TextView d = text(getString(APP_DESC[i]), 0xFF969CA4, 13, false);
-            d.setGravity(Gravity.END);
-            col.addView(n);
-            col.addView(d);
-            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-            row.setOnClickListener(v -> open(url));
-            root.addView(row, cardLp());
-        }
-
         // contact
         root.addView(sectionTitle(getString(R.string.about_contact)));
         LinearLayout btns = new LinearLayout(this);

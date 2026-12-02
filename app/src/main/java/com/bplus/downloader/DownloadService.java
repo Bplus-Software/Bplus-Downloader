@@ -155,7 +155,7 @@ public class DownloadService extends Service {
             }
             case ACTION_DELETE: {
                 DownloadTask t = running.get(id);
-                if (t != null) t.pause();
+                if (t != null) t.cancel(); // stops it without writing its row back
                 DownloadStore.Item gone = id != null ? store.get(id) : null;
                 if (gone != null && DownloadStore.KIND_TORRENT.equals(gone.kind)) TorrentManager.remove(this, gone);
                 store.delete(id);
