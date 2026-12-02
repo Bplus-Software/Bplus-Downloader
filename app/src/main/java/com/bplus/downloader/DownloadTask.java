@@ -15,6 +15,7 @@ import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -254,15 +255,19 @@ public class DownloadTask {
                     try (InputStream in = c.getInputStream();
                          RandomAccessFile out = new RandomAccessFile(partFile, "rw")) {
                         out.seek(offset);
-                        byte[] buf = new byte[16384];
+                        byte[] buf = new byte[READ_BUFFER];
                         int n;
+                        long savedAt = offset;
                         while ((n = in.read(buf)) >= 0) {
                             checkPaused();
                             out.write(buf, 0, n);
                             offset += n;
                             addProgress(n);
                             throttle(n);
-                            if (offset % (256 * 1024) < 16384) writeOffset(offFile, offset);
+                            if (offset - savedAt >= OFFSET_SAVE_EVERY) {
+                                writeOffset(offFile, offset);
+                                savedAt = offset;
+                            }
                         }
                         writeOffset(offFile, offset);
                     }
@@ -335,7 +340,7 @@ public class DownloadTask {
                 item.downloaded = passBase + (partial ? have : 0);
                 try (InputStream in = c.getInputStream();
                      FileOutputStream out = new FileOutputStream(partFile, partial)) {
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[READ_BUFFER];
                     int n;
                     while ((n = in.read(buf)) >= 0) {
                         checkPaused();
@@ -360,8 +365,12 @@ public class DownloadTask {
     // ------------------------------------------------------------------ YouTube
 
     /** Bytes per ranged request when a YouTube stream is fetched on several connections. */
-    private static final long CHUNK = 8L << 20;
+    private static final long CHUNK = 4L << 20;
     private static final int CHUNK_THREADS = 6;
+    /** Network read size. Bigger reads mean fewer calls and fewer progress updates per byte. */
+    static final int READ_BUFFER = 64 * 1024;
+    /** A part's resume point is written after this many new bytes (and at the end). */
+    static final long OFFSET_SAVE_EVERY = 256L * 1024;
     private volatile boolean chunkStop = false;
 
     /**
@@ -422,12 +431,18 @@ public class DownloadTask {
             pool.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS);
         }
 
-        try (FileOutputStream out = new FileOutputStream(partFile, false)) {
-            byte[] buf = new byte[65536];
+        try (FileOutputStream out = new FileOutputStream(partFile, false);
+             FileChannel dst = out.getChannel()) {
             for (int i = 0; i < count; i++) {
-                try (FileInputStream in = new FileInputStream(new File(chunkDir, "c" + i))) {
-                    int n;
-                    while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+                try (FileInputStream in = new FileInputStream(new File(chunkDir, "c" + i));
+                     FileChannel src = in.getChannel()) {
+                    long size = src.size();
+                    long pos = 0;
+                    while (pos < size) {
+                        long moved = src.transferTo(pos, size - pos, dst);
+                        if (moved <= 0) throw new java.io.IOException("chunk join stalled");
+                        pos += moved;
+                    }
                 }
             }
         }
@@ -478,7 +493,7 @@ public class DownloadTask {
                     if (code != 206) throw new Exception("HTTP " + code);
                     try (InputStream in = c.getInputStream();
                          FileOutputStream out = new FileOutputStream(file, true)) {
-                        byte[] buf = new byte[16384];
+                        byte[] buf = new byte[READ_BUFFER];
                         int n;
                         while (offset < want && (n = in.read(buf)) >= 0) {
                             checkPaused();
@@ -748,7 +763,7 @@ public class DownloadTask {
                      RandomAccessFile out = new RandomAccessFile(outFile, "rw")) {
                     out.setLength(committed);
                     out.seek(committed);
-                    byte[] buf = new byte[16384];
+                    byte[] buf = new byte[READ_BUFFER];
                     int n;
                     while ((n = in.read(buf)) >= 0) {
                         checkPaused();
@@ -817,20 +832,33 @@ public class DownloadTask {
     private long speedWindowStart = 0;
     private long speedWindowBytes = 0;
 
-    private synchronized void addProgress(long n) {
-        item.downloaded += n;
-        speedWindowBytes += n;
+    private final Object progressLock = new Object();
+
+    /**
+     * Counts bytes from every connection of this task. Only the counters sit under the lock;
+     * the store write and the UI refresh happen after it, so the chunk threads never queue
+     * behind a disk write.
+     */
+    private void addProgress(long n) {
+        boolean flush = false;
         long now = System.currentTimeMillis();
-        if (speedWindowStart == 0) speedWindowStart = now; // first window starts at the first byte
-        long span = now - speedWindowStart;
-        if (span >= 1000) {
-            item.speed = speedWindowBytes * 1000 / Math.max(1, span);
-            DownloadStore.setLiveSpeed(item.id, item.speed);
-            speedWindowStart = now;
-            speedWindowBytes = 0;
+        synchronized (progressLock) {
+            item.downloaded += n;
+            speedWindowBytes += n;
+            if (speedWindowStart == 0) speedWindowStart = now; // first window starts at the first byte
+            long span = now - speedWindowStart;
+            if (span >= 1000) {
+                item.speed = speedWindowBytes * 1000 / Math.max(1, span);
+                DownloadStore.setLiveSpeed(item.id, item.speed);
+                speedWindowStart = now;
+                speedWindowBytes = 0;
+            }
+            if (now - lastProgressFlush >= 700) {
+                lastProgressFlush = now;
+                flush = true;
+            }
         }
-        if (now - lastProgressFlush >= 700) {
-            lastProgressFlush = now;
+        if (flush) {
             save();
             DownloadService.notifyChanged(ctx);
         }

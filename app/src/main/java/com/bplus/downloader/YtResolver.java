@@ -84,7 +84,10 @@ public final class YtResolver {
      * the English message is for logs only and is never shown to the member.
      */
     public static final class Failure extends Exception {
-        public enum Kind { BAD_LINK, NETWORK, RATE_LIMIT, CONSENT, AGE, LIVE, PRIVATE, UNAVAILABLE, EMPTY, PARSE, OTHER }
+        public enum Kind {
+            BAD_LINK, NETWORK, RATE_LIMIT, CONSENT, AGE, LIVE, PRIVATE, PAID, REGION,
+            UNAVAILABLE, REFUSED, EMPTY, PARSE, OTHER
+        }
 
         public final Kind kind;
 
@@ -217,9 +220,13 @@ public final class YtResolver {
      */
     static Failure classify(Throwable e) {
         if (e instanceof Failure) return (Failure) e;
-        String msg = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
-        if (e instanceof ReCaptchaException || e instanceof SignInConfirmNotBotException) {
-            return new Failure(Failure.Kind.RATE_LIMIT, "bot check or too many requests", e);
+        String msg = e.getMessage() == null ? "" : e.getMessage();
+        String low = msg.toLowerCase(Locale.ROOT);
+        if (e instanceof ReCaptchaException) {
+            return new Failure(Failure.Kind.RATE_LIMIT, "too many requests or bot check (log only)", e);
+        }
+        if (e instanceof SignInConfirmNotBotException) {
+            return new Failure(Failure.Kind.REFUSED, "YouTube asks for sign-in to confirm not a bot (log only)", e);
         }
         if (e instanceof AgeRestrictedContentException) {
             return new Failure(Failure.Kind.AGE, "age restricted", e);
@@ -227,22 +234,54 @@ public final class YtResolver {
         if (e instanceof PrivateContentException) {
             return new Failure(Failure.Kind.PRIVATE, "private video", e);
         }
-        if (e instanceof ContentNotAvailableException || e instanceof AccountTerminatedException
-                || e instanceof GeographicRestrictionException) {
-            if (msg.contains("premiere") || msg.contains("upcoming") || msg.contains("live")) {
-                return new Failure(Failure.Kind.LIVE, "premiere or live page", e);
-            }
-            return new Failure(Failure.Kind.UNAVAILABLE, "content not available", e);
+        if (e instanceof GeographicRestrictionException) {
+            return new Failure(Failure.Kind.REGION, "blocked in this country (log only): " + msg, e);
+        }
+        if (e instanceof ContentNotAvailableException || e instanceof AccountTerminatedException) {
+            return classifyUnavailable(e, msg, low);
         }
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof IOException) return new Failure(Failure.Kind.NETWORK, "network problem", e);
         }
         if (e instanceof HttpResponseException) return new Failure(Failure.Kind.NETWORK, "http error", e);
-        if (msg.contains("consent")) return new Failure(Failure.Kind.CONSENT, "consent page", e);
+        if (low.contains("consent")) return new Failure(Failure.Kind.CONSENT, "consent page", e);
         if (e instanceof ParsingException || e instanceof ExtractionException) {
             return new Failure(Failure.Kind.PARSE, "page could not be parsed", e);
         }
         return new Failure(Failure.Kind.OTHER, "unexpected problem", e);
+    }
+
+    /**
+     * The "not available" family. NewPipe reports YouTube's own status as
+     * 'Got error STATUS: "REASON"', so the reason text decides the kind. Only an explicit
+     * removal or unavailability becomes UNAVAILABLE; an unknown refusal is OTHER (tried again),
+     * so the member is not told a video is gone when YouTube only refused one request.
+     * The raw text stays in the Failure message for logs.
+     */
+    private static Failure classifyUnavailable(Throwable e, String msg, String low) {
+        String reason = reasonOf(low);
+        String raw = "unavailable: " + msg;
+        if (reason.contains("members") || reason.contains("payment") || reason.contains("paid")
+                || reason.contains("music premium")) {
+            return new Failure(Failure.Kind.PAID, "paid or members-only content (log only): " + msg, e);
+        }
+        if (reason.contains("premiere") || reason.contains("upcoming") || reason.contains("scheduled")
+                || reason.contains("live stream") || reason.contains("will begin")) {
+            return new Failure(Failure.Kind.LIVE, "premiere or live page (log only): " + msg, e);
+        }
+        if (e instanceof AccountTerminatedException || reason.contains("terminated") || reason.contains("closed")
+                || reason.contains("removed") || reason.contains("unavailable") || reason.contains("no longer")
+                || reason.contains("not available") || reason.contains("has been deleted")) {
+            return new Failure(Failure.Kind.UNAVAILABLE, raw, e);
+        }
+        return new Failure(Failure.Kind.OTHER, "YouTube refused the page without a known reason (log only): " + msg, e);
+    }
+
+    /** The text between the first pair of double quotes ('STATUS: "REASON"'), or the whole text when there are none. */
+    static String reasonOf(String lowerMsg) {
+        int a = lowerMsg.indexOf('"');
+        int b = a < 0 ? -1 : lowerMsg.indexOf('"', a + 1);
+        return a >= 0 && b > a ? lowerMsg.substring(a + 1, b) : lowerMsg;
     }
 
     /** Lists the choices for a YouTube page. Runs network calls: call from a worker thread. */

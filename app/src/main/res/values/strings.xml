@@ -92,7 +92,10 @@
     <string name="yt_reason_age">This video is age restricted, so it cannot be read here.</string>
     <string name="yt_reason_live">This is a live stream or a premiere. You can download it after it ends.</string>
     <string name="yt_reason_private">This video is private.</string>
-    <string name="yt_reason_unavailable">This video is not available (removed, or blocked in your country).</string>
+    <string name="yt_reason_unavailable">YouTube says this video was removed or is no longer available.</string>
+    <string name="yt_reason_paid">This video is for channel members or paid viewers only, so it cannot be downloaded here.</string>
+    <string name="yt_reason_region">This video is blocked in your country.</string>
+    <string name="yt_reason_refused">YouTube did not give the download links for this video. Try again in a few minutes.</string>
     <string name="yt_reason_network">No connection to YouTube. Check the internet and try again.</string>
     <string name="yt_reason_empty">No download links were found for this video. Try again in a minute.</string>
     <string name="yt_reason_parse">YouTube changed how its page looks, so it could not be read. Try again later.</string>

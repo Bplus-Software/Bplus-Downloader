@@ -14,11 +14,11 @@ import android.util.Log;
 import android.widget.Toast;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 
 public class DownloadService extends Service {
@@ -46,7 +46,8 @@ public class DownloadService extends Service {
         synchronized (listeners) { listeners.remove(l); }
     }
 
-    private final Map<String, DownloadTask> running = new LinkedHashMap<>();
+    // read from the service thread and from download threads: must be thread-safe
+    private final Map<String, DownloadTask> running = new ConcurrentHashMap<>();
     private ExecutorService pool;
     private DownloadStore store;
 
@@ -307,7 +308,14 @@ public class DownloadService extends Service {
     public static void notifyChanged(Context ctx) {
         List<Listener> copy;
         synchronized (listeners) { copy = new ArrayList<>(listeners); }
-        for (Listener l : copy) l.onChanged();
+        // called from download threads: one listener that fails must not stop the download
+        for (Listener l : copy) {
+            try {
+                l.onChanged();
+            } catch (RuntimeException e) {
+                android.util.Log.w("BplusDl", "listener failed", e);
+            }
+        }
     }
 
     public static void notifyDone(Context ctx, DownloadStore.Item item) {

@@ -33,7 +33,7 @@ public class YtResolverTest {
     public void errorsMapToReasons() {
         assertEquals(YtResolver.Failure.Kind.RATE_LIMIT,
                 YtResolver.classify(new ReCaptchaException("x", "https://www.youtube.com/watch?v=abcDEF12345")).kind);
-        assertEquals(YtResolver.Failure.Kind.RATE_LIMIT,
+        assertEquals(YtResolver.Failure.Kind.REFUSED,
                 YtResolver.classify(new SignInConfirmNotBotException("sign in to confirm you're not a bot")).kind);
         assertEquals(YtResolver.Failure.Kind.AGE,
                 YtResolver.classify(new AgeRestrictedContentException("age")).kind);
@@ -51,6 +51,25 @@ public class YtResolverTest {
                 YtResolver.classify(new ParsingException("unexpected layout")).kind);
         assertEquals(YtResolver.Failure.Kind.OTHER,
                 YtResolver.classify(new IllegalStateException("boom")).kind);
+    }
+
+    @Test
+    public void reasonTextDecidesUnavailableKinds() {
+        assertEquals(YtResolver.Failure.Kind.UNAVAILABLE,
+                YtResolver.classify(new ContentNotAvailableException("Got error: \"Video unavailable\"")).kind);
+        assertEquals(YtResolver.Failure.Kind.UNAVAILABLE,
+                YtResolver.classify(new ContentNotAvailableException("Got error: \"This video has been removed by the uploader\"")).kind);
+        assertEquals(YtResolver.Failure.Kind.PAID,
+                YtResolver.classify(new ContentNotAvailableException("Got error: \"This video is available to this channel's members\"")).kind);
+        assertEquals(YtResolver.Failure.Kind.PAID,
+                YtResolver.classify(new ContentNotAvailableException("Got error: \"Music Premium members only\"")).kind);
+        assertEquals(YtResolver.Failure.Kind.LIVE,
+                YtResolver.classify(new ContentNotAvailableException("Got error: \"This live stream will begin soon\"")).kind);
+        // an unknown refusal is not called "not available": it is tried again as OTHER
+        YtResolver.Failure unknown = YtResolver.classify(new ContentNotAvailableException("Got error: \"WEIRD_STATE\""));
+        assertEquals(YtResolver.Failure.Kind.OTHER, unknown.kind);
+        assertTrue(unknown.retryable());
+        assertEquals("WEIRD_STATE", YtResolver.reasonOf("got error: \"weird_state\"").toUpperCase(java.util.Locale.ROOT));
     }
 
     @Test

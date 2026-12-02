@@ -939,10 +939,20 @@ public class BrowserFragment extends Fragment {
 
     private void showQualitySheet() {
         Tab t = tab();
-        if (t == null) return;
-        String ytPage = YtResolver.isYouTubeUrl(t.lastUrl) ? t.lastUrl : (t.web == null ? null : t.web.getUrl());
-        if (YtResolver.isYouTubeUrl(ytPage)) {
-            showYouTubeSheet(ytPage, t.web == null ? null : t.web.getTitle());
+        if (t == null || t.web == null) return;
+        // The page is asked for the address it shows now: a saved address can be behind after
+        // YouTube's in-page moves, and a stale video id would give the wrong formats.
+        t.web.evaluateJavascript("(function(){try{return String(location.href);}catch(e){return '';}})()", raw -> {
+            String live = jsString(raw);
+            String page = live.isEmpty() ? (t.lastUrl != null ? t.lastUrl : t.web.getUrl()) : live;
+            if (getActivity() == null) return;
+            showQualityFor(t, page);
+        });
+    }
+
+    private void showQualityFor(Tab t, String page) {
+        if (YtResolver.isYouTubeUrl(page)) {
+            showYouTubeSheet(t, page, t.web == null ? null : t.web.getTitle());
             return;
         }
         List<String> urls;
@@ -950,7 +960,6 @@ public class BrowserFragment extends Fragment {
         if (urls.isEmpty() || getActivity() == null) return;
 
         List<Option> options = new ArrayList<>();
-        String page = t.web == null ? null : t.web.getUrl();
         for (String u : urls) {
             Option o = new Option();
             o.url = u;
@@ -969,7 +978,7 @@ public class BrowserFragment extends Fragment {
     }
 
     /** YouTube watch, shorts or youtu.be page: lists the choices on a worker thread, then opens the dialog. */
-    private void showYouTubeSheet(String page, String pageTitle) {
+    private void showYouTubeSheet(Tab t, String page, String pageTitle) {
         if (getActivity() == null) return;
         Toast.makeText(getActivity(), R.string.yt_looking_up, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
@@ -992,7 +1001,12 @@ public class BrowserFragment extends Fragment {
             ui.post(() -> {
                 if (getActivity() == null) return;
                 if (res == null || res.isEmpty()) {
-                    Toast.makeText(getActivity(), ytReason(reason), Toast.LENGTH_LONG).show();
+                    // the extractor failed: the page may still hold direct links for this video
+                    pageFormats(t, page, pageTitle, direct -> {
+                        if (getActivity() == null) return;
+                        if (direct.isEmpty()) Toast.makeText(getActivity(), ytReason(reason), Toast.LENGTH_LONG).show();
+                        else openDownloadDialog(direct);
+                    });
                     return;
                 }
                 List<Option> options = new ArrayList<>();
@@ -1013,6 +1027,64 @@ public class BrowserFragment extends Fragment {
         }, "yt-formats").start();
     }
 
+    /**
+     * Direct, non-ciphered MP4 links with sound from the page's own player data, for the video
+     * the page shows (the id must match). Used only after the extractor failed. Done on the UI
+     * thread, since the page is read there; done receives an empty list when nothing is usable.
+     */
+    private void pageFormats(Tab t, String page, String pageTitle, java.util.function.Consumer<List<Option>> done) {
+        if (t == null || t.web == null) { done.accept(new ArrayList<>()); return; }
+        String js = "(function(){try{var p=window.ytInitialPlayerResponse;if(!p||!p.videoDetails)return '';"
+                + "var f=(p.streamingData&&p.streamingData.formats)||[];var out=[];"
+                + "for(var i=0;i<f.length;i++){var x=f[i];if(!x.url||x.signatureCipher)continue;"
+                + "out.push({itag:x.itag,url:x.url,h:x.height||0,m:x.mimeType||''});}"
+                + "return JSON.stringify({id:String(p.videoDetails.videoId||''),f:out});}catch(e){return '';}})()";
+        t.web.evaluateJavascript(js, raw -> {
+            List<Option> out = new ArrayList<>();
+            try {
+                String inner = jsString(raw);
+                String want = YtResolver.videoId(page);
+                if (!inner.isEmpty() && want != null) {
+                    org.json.JSONObject data = new org.json.JSONObject(inner);
+                    org.json.JSONArray arr = data.optJSONArray("f");
+                    if (want.equals(data.optString("id")) && arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            org.json.JSONObject x = arr.getJSONObject(i);
+                            String mime = x.optString("m", "");
+                            String url = x.optString("url", "");
+                            if (!mime.startsWith("video/mp4") || !mime.contains("mp4a")) continue;
+                            if (!url.startsWith("https://") || !url.contains("googlevideo.com")) continue;
+                            int h = x.optInt("h", 0);
+                            String tag = YtResolver.qualityOf(h);
+                            Option o = new Option();
+                            o.kind = DownloadStore.KIND_DIRECT;
+                            o.url = url;
+                            o.referer = YtResolver.REFERER;
+                            o.label = "Video " + (tag.isEmpty() ? "" : tag + ", ") + "with sound (MP4, from the page)";
+                            o.name = YtResolver.fileName(pageTitle, tag, "mp4");
+                            out.add(o);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                android.util.Log.w("BplusYt", "page player data not usable", e);
+                out.clear();
+            }
+            done.accept(out);
+        });
+    }
+
+    /** The string a JavaScript result carries (it comes back JSON-encoded); empty for null or anything else. */
+    private static String jsString(String raw) {
+        if (raw == null) return "";
+        try {
+            Object o = new org.json.JSONArray("[" + raw + "]").opt(0);
+            return o instanceof String ? (String) o : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     /** The short reason the member sees when a YouTube page cannot be read. */
     private static int ytReason(YtResolver.Failure.Kind kind) {
         if (kind == null) return R.string.yt_failed;
@@ -1022,6 +1094,9 @@ public class BrowserFragment extends Fragment {
             case AGE: return R.string.yt_reason_age;
             case LIVE: return R.string.yt_reason_live;
             case PRIVATE: return R.string.yt_reason_private;
+            case PAID: return R.string.yt_reason_paid;
+            case REGION: return R.string.yt_reason_region;
+            case REFUSED: return R.string.yt_reason_refused;
             case UNAVAILABLE: return R.string.yt_reason_unavailable;
             case NETWORK: return R.string.yt_reason_network;
             case EMPTY: return R.string.yt_reason_empty;

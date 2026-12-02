@@ -92,7 +92,10 @@
     <string name="yt_reason_age">الفيديو ده مقيد بالعمر، ومش هينفع نقراه هنا.</string>
     <string name="yt_reason_live">ده بث مباشر أو عرض أول. تقدر تنزله بعد ما يخلص.</string>
     <string name="yt_reason_private">الفيديو ده خاص.</string>
-    <string name="yt_reason_unavailable">الفيديو ده مش متاح (ممكن يكون اتشال، أو محجوب في بلدك).</string>
+    <string name="yt_reason_unavailable">يوتيوب بيقول إن الفيديو ده اتشال أو بقى مش متاح.</string>
+    <string name="yt_reason_paid">الفيديو ده للأعضاء أو المدفوع بس، ومش هينفع نحمّله هنا.</string>
+    <string name="yt_reason_region">الفيديو ده محجوب في بلدك.</string>
+    <string name="yt_reason_refused">يوتيوب ما إدانيش لينكات الفيديو ده. جرّب تاني بعد كام دقيقة.</string>
     <string name="yt_reason_network">مفيش اتصال بيوتيوب. اتأكد من النت وجرّب تاني.</string>
     <string name="yt_reason_empty">ملقيناش لينكات تنزيل للفيديو ده. جرّب تاني بعد دقيقة.</string>
     <string name="yt_reason_parse">يوتيوب غيّر شكل الصفحة، فمقدرناش نقراها. جرّب تاني بعد شوية.</string>

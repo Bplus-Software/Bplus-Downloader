@@ -26,9 +26,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Checks GitHub releases for a newer version (pre-releases included, matching
@@ -38,7 +42,8 @@ import java.util.Locale;
  * releases of the older B+ Downloader app (a different package) are never offered.
  * A release needs an APK and a SHA256SUMS*.txt asset (lines "sha256  file-name", as
  * sha256sum writes them). A release is offered only when its tag's version (v1.0.27-test
- * counts as 1.0.27) is greater than the installed versionName.
+ * counts as 1.0.27) is greater than the installed versionName. The highest such release
+ * is offered, pre-releases included.
  *
  * An update is installed only when all of these hold: the APK and its checksum
  * file come from https on github.com (or its asset hosts), the APK's SHA-256 matches
@@ -47,8 +52,11 @@ import java.util.Locale;
  */
 public class UpdateChecker {
 
-    private static final String RELEASES_API =
-            "https://api.github.com/repos/Bplus-Software/Bplus-Downloader/releases?per_page=5";
+    private static final String REPO_API = "https://api.github.com/repos/Bplus-Software/Bplus-Downloader";
+    private static final String RELEASES_API = REPO_API + "/releases?per_page=30";
+    private static final String TAGS_API = REPO_API + "/tags?per_page=100";
+    private static final String RELEASE_BY_TAG_API = REPO_API + "/releases/tags/";
+    private static final Pattern SAFE_TAG = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final long MAX_SUMS_BYTES = 64 * 1024;
     /** File-name prefix of this app's APKs. The old B+ Downloader APKs use another prefix. */
     private static final String OWN_APK_PREFIX = "bplus-browser-";
@@ -57,7 +65,7 @@ public class UpdateChecker {
     public static void checkInBackground(Context ctx) {
         new Thread(() -> {
             try {
-                Release r = latest();
+                Release r = latest(installedVersion(ctx));
                 if (r != null && isNewer(ctx, r.tag)) {
                     ui().post(() -> prompt(ctx, r));
                 }
@@ -70,7 +78,7 @@ public class UpdateChecker {
     public static void checkNow(Context ctx) {
         new Thread(() -> {
             try {
-                Release r = latest();
+                Release r = latest(installedVersion(ctx));
                 ui().post(() -> {
                     if (r == null || !isNewer(ctx, r.tag)) {
                         Toast.makeText(ctx, R.string.update_none, Toast.LENGTH_SHORT).show();
@@ -86,56 +94,129 @@ public class UpdateChecker {
 
     private static class Release {
         String tag;
+        String version;
+        boolean prerelease;
+        String created = "";
         String apkName;
         String apkUrl;
         String sumsUrl;
     }
 
     /**
-     * The newest release that has an APK and a checksum file on trusted hosts.
-     * Pre-releases are accepted on purpose (the -test builds are pre-releases); drafts are skipped.
+     * The best release to offer: the highest version that has an APK and a checksum file on
+     * trusted hosts. The releases list is read first; the tags list then adds any newer tag the
+     * list left out (a pre-release the list has been seen to omit is still served by its tag).
+     * Pre-releases count, because the -test builds are pre-releases; drafts are skipped.
      */
-    private static Release latest() throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(RELEASES_API).openConnection();
+    private static Release latest(String installedVersionName) throws Exception {
+        List<JSONObject> found = new ArrayList<>();
+        Set<String> tagsSeen = new HashSet<>();
+        JSONArray list = new JSONArray(getText(RELEASES_API));
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject rel = list.optJSONObject(i);
+            if (rel == null) continue;
+            found.add(rel);
+            tagsSeen.add(rel.optString("tag_name", ""));
+        }
+        try {
+            JSONArray tags = new JSONArray(getText(TAGS_API));
+            for (int i = 0; i < tags.length(); i++) {
+                JSONObject t = tags.optJSONObject(i);
+                String name = t == null ? "" : t.optString("name", "");
+                if (tagsSeen.contains(name) || !SAFE_TAG.matcher(name).matches()) continue;
+                if (!isNewerRelease(name, installedVersionName)) continue;
+                tagsSeen.add(name);
+                JSONObject rel = releaseByTag(name);
+                if (rel != null) found.add(rel);
+            }
+        } catch (Exception ignored) {
+            // the releases list alone is still usable
+        }
+        Release best = null;
+        for (JSONObject rel : found) {
+            Release r = toRelease(rel);
+            if (r != null && (best == null || preferred(r, best))) best = r;
+        }
+        return best;
+    }
+
+    /** The release for one tag, or null when GitHub has none for it. */
+    private static JSONObject releaseByTag(String tag) {
+        try {
+            return new JSONObject(getText(RELEASE_BY_TAG_API + tag));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String installedVersion(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A GitHub API answer as text. Only the fixed api.github.com addresses are asked. */
+    private static String getText(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(15000);
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setRequestProperty("User-Agent", "bplus-downloader");
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
             String line;
-            while ((line = r.readLine()) != null) sb.append(line);
+            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            return sb.toString();
         } finally {
             c.disconnect();
         }
-        JSONArray arr = new JSONArray(sb.toString());
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject rel = arr.getJSONObject(i);
-            if (rel.optBoolean("draft")) continue;
-            JSONArray assets = rel.optJSONArray("assets");
-            if (assets == null) continue;
-            String apkName = null, apkUrl = null, sumsUrl = null;
-            for (int a = 0; a < assets.length(); a++) {
-                JSONObject asset = assets.getJSONObject(a);
-                String name = asset.optString("name", "");
-                String url = asset.optString("browser_download_url", "");
-                if (isOwnApk(name) && apkName == null) {
-                    apkName = name;
-                    apkUrl = url;
-                } else if (isSumsName(name)) {
-                    sumsUrl = url;
-                }
+    }
+
+    /** The offerable form of one release JSON, or null when it is a draft or lacks a safe APK or checksum. */
+    private static Release toRelease(JSONObject rel) {
+        if (rel.optBoolean("draft")) return null;
+        String tag = rel.optString("tag_name", "");
+        String version = releaseVersion(tag);
+        if (version == null) return null;
+        JSONArray assets = rel.optJSONArray("assets");
+        if (assets == null) return null;
+        String apkName = null, apkUrl = null, sumsUrl = null;
+        for (int a = 0; a < assets.length(); a++) {
+            JSONObject asset = assets.optJSONObject(a);
+            if (asset == null) continue;
+            String name = asset.optString("name", "");
+            String url = asset.optString("browser_download_url", "");
+            if (isOwnApk(name) && apkName == null) {
+                apkName = name;
+                apkUrl = url;
+            } else if (isSumsName(name)) {
+                sumsUrl = url;
             }
-            if (apkName == null || sumsUrl == null) continue;
-            if (!isTrustedUrl(apkUrl) || !isTrustedUrl(sumsUrl)) continue;
-            Release out = new Release();
-            out.tag = rel.optString("tag_name", "");
-            out.apkName = apkName;
-            out.apkUrl = apkUrl;
-            out.sumsUrl = sumsUrl;
-            return out;
         }
-        return null;
+        if (apkName == null || sumsUrl == null) return null;
+        if (!isTrustedUrl(apkUrl) || !isTrustedUrl(sumsUrl)) return null;
+        Release out = new Release();
+        out.tag = tag;
+        out.version = version;
+        out.prerelease = rel.optBoolean("prerelease");
+        out.created = rel.optString("published_at", rel.optString("created_at", ""));
+        out.apkName = apkName;
+        out.apkUrl = apkUrl;
+        out.sumsUrl = sumsUrl;
+        return out;
+    }
+
+    /**
+     * True when a should be offered over b: the higher version; for equal versions the final
+     * release over a pre-release, then the one published later.
+     */
+    private static boolean preferred(Release a, Release b) {
+        int c = compareVersions(a.version, b.version);
+        if (c != 0) return c > 0;
+        if (a.prerelease != b.prerelease) return !a.prerelease;
+        return a.created.compareTo(b.created) > 0;
     }
 
     private static boolean isNewer(Context ctx, String tag) {
