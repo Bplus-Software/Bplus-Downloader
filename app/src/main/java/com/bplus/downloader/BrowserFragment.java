@@ -952,7 +952,9 @@ public class BrowserFragment extends Fragment {
             List<YtResolver.Option> found;
             try {
                 found = YtResolver.options(page);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // engine failures (missing classes, network, page changes) must not close the app
+                android.util.Log.e("BplusYt", "format lookup failed", e);
                 found = null;
             }
             List<YtResolver.Option> res = found;
@@ -1163,7 +1165,13 @@ public class BrowserFragment extends Fragment {
                     : (o.name != null ? o.name : Util.guessFilename(o.url, null));
             it.total = o.size;
             it.createdAt = System.currentTimeMillis();
-            DownloadService.enqueue(act, it);
+            try {
+                DownloadService.enqueue(act, it);
+            } catch (RuntimeException e) {
+                android.util.Log.e("BplusDl", "could not start download", e);
+                Toast.makeText(act, R.string.download_start_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
             Toast.makeText(act, R.string.download_started, Toast.LENGTH_SHORT).show();
             dialog.dismiss();
         });

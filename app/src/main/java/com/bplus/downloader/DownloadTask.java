@@ -79,6 +79,17 @@ public class DownloadTask {
                 item.error = e.getClass().getSimpleName() + ": " + e.getMessage();
                 save();
             }
+        } catch (Throwable t) {
+            // missing classes or other engine errors must fail this one download, not the app
+            android.util.Log.e("BplusDownloadTask", "download failed", t);
+            if (!paused) {
+                try {
+                    item.state = DownloadStore.ST_ERROR;
+                    item.error = t.getClass().getSimpleName();
+                    save();
+                } catch (Throwable ignored) {
+                }
+            }
         } finally {
             DownloadService.notifyChanged(ctx);
         }

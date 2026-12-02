@@ -50,15 +50,37 @@ public class DownloadStore extends SQLiteOpenHelper {
     }
 
     private DownloadStore(Context ctx) {
-        super(ctx, "downloads.db", null, 5);
+        super(ctx, "downloads.db", null, 6);
     }
 
     @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE downloads(" +
                 "id TEXT PRIMARY KEY, url TEXT, name TEXT, kind TEXT, state TEXT," +
-                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER, file TEXT, referer TEXT)");
+                "total INTEGER, downloaded INTEGER, resumable INTEGER, error TEXT, created INTEGER, file TEXT, referer TEXT, format TEXT)");
         createBrowseTables(db);
+    }
+
+    /**
+     * Version 5 of 1.0.22 created fresh databases without the format column, so every
+     * write failed. Adds any column that is missing; safe to run on every open.
+     */
+    private static void ensureDownloadColumns(SQLiteDatabase db) {
+        java.util.Set<String> have = new java.util.HashSet<>();
+        try (Cursor c = db.rawQuery("PRAGMA table_info(downloads)", null)) {
+            int ni = c.getColumnIndex("name");
+            while (ni >= 0 && c.moveToNext()) have.add(c.getString(ni));
+        }
+        if (have.isEmpty()) return; // no downloads table at all
+        if (!have.contains("file")) db.execSQL("ALTER TABLE downloads ADD COLUMN file TEXT");
+        if (!have.contains("referer")) db.execSQL("ALTER TABLE downloads ADD COLUMN referer TEXT");
+        if (!have.contains("format")) db.execSQL("ALTER TABLE downloads ADD COLUMN format TEXT");
+    }
+
+    @Override
+    public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        if (!db.isReadOnly()) ensureDownloadColumns(db);
     }
 
     private static void createBrowseTables(SQLiteDatabase db) {
@@ -74,6 +96,7 @@ public class DownloadStore extends SQLiteOpenHelper {
         if (oldV < 3) db.execSQL("ALTER TABLE downloads ADD COLUMN file TEXT");
         if (oldV < 4) db.execSQL("ALTER TABLE downloads ADD COLUMN referer TEXT");
         if (oldV < 5) db.execSQL("ALTER TABLE downloads ADD COLUMN format TEXT");
+        if (oldV < 6) ensureDownloadColumns(db);
     }
 
     public synchronized void insert(Item it) {

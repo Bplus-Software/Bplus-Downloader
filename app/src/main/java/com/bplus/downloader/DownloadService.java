@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,6 +23,7 @@ import java.util.concurrent.Executors;
 
 public class DownloadService extends Service {
 
+    private static final String TAG = "BplusDownloadSvc";
     private static final String CHANNEL = "downloads";
     private static final int NOTIF_ID = 42;
 
@@ -89,7 +92,18 @@ public class DownloadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || intent.getAction() == null) return START_STICKY;
+        try {
+            handleIntent(intent);
+        } catch (Throwable t) {
+            // a store or engine failure must not close the app: tell the member instead
+            Log.e(TAG, "download request failed", t);
+            Toast.makeText(this, R.string.download_start_failed, Toast.LENGTH_LONG).show();
+        }
+        return START_STICKY;
+    }
+
+    private void handleIntent(Intent intent) {
+        if (intent == null || intent.getAction() == null) return;
         String action = intent.getAction();
         String id = intent.getStringExtra("id");
         switch (action) {
@@ -192,7 +206,6 @@ public class DownloadService extends Service {
                 break;
             }
         }
-        return START_STICKY;
     }
 
     private void pauseOne(String id) {

@@ -159,6 +159,7 @@ public final class YtResolver {
 
     /** Looks up the stream links for a saved choice. Runs network calls: call from a worker thread. */
     public static Resolved resolve(String pageUrl, String format) throws Exception {
+        if (format == null || format.indexOf(':') < 0) throw new Exception("no format chosen");
         StreamInfo info = info(pageUrl);
         String title = info.getName() == null ? "" : info.getName();
         if (format.startsWith(FMT_MERGED)) {

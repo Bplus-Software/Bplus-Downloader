@@ -27,6 +27,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Bplus-Downloader-1.0.22-debug.apk
-          gh release delete v1.0.22-test --yes --cleanup-tag 2>/dev/null || true
-          gh release create v1.0.22-test Bplus-Downloader-1.0.22-debug.apk --target "$GITHUB_SHA" --prerelease --title "Bplus Downloader 1.0.22 (debug, untested)" --notes "Debug build with YouTube extraction and fixes. Not tested on a real phone."
+          cp app/build/outputs/apk/debug/app-debug.apk Bplus-Downloader-1.0.23-debug.apk
+          gh release delete v1.0.23-test --yes --cleanup-tag 2>/dev/null || true
+          gh release create v1.0.23-test Bplus-Downloader-1.0.23-debug.apk --target "$GITHUB_SHA" --prerelease --title "Bplus Downloader 1.0.23 (debug, untested)" --notes "Debug build with YouTube extraction and fixes. Not tested on a real phone."

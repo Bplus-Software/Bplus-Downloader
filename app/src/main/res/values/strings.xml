@@ -87,6 +87,7 @@
     <string name="download_started">Download started</string>
     <string name="yt_looking_up">Looking up YouTube formats…</string>
     <string name="yt_failed">Could not read this YouTube page. Try again.</string>
+    <string name="download_start_failed">Could not start this download. Please try again.</string>
     <string name="type_audio">Audio file</string>
     <string name="type_video">Video file</string>
     <string name="type_file">File</string>
