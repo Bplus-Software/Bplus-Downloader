@@ -31,6 +31,25 @@ public class RulesStore {
     static final String EASYPRIVACY = "https://easylist.to/easylist/easyprivacy.txt";
     static final String COOKIES = "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt";
     static final String ANNOY = "https://secure.fanboy.co.nz/fanboy-annoyance.txt";
+    static final String ARABIC = "https://raw.githubusercontent.com/easylist/listear/master/Liste_AR.txt";
+    static final String UBO_FILTERS = "https://ublockorigin.github.io/uAssets/filters/filters.min.txt";
+    static final String UBO_UNBREAK = "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt";
+    static final String UBO_PRIVACY = "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt";
+    static final String HOSTS = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts";
+    static final String MALWARE_HOSTS = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt";
+    /** Set once the first load of the filter lists and the hosts lists has finished. */
+    static volatile boolean rulesReady, hostsReady;
+
+    public static boolean isReady() { return rulesReady && hostsReady; }
+
+    /** Waits (on a network thread) until the first load is done, so the first page is filtered too. */
+    public static void awaitReady(long maxMs) {
+        long end = System.currentTimeMillis() + maxMs;
+        while (!isReady() && System.currentTimeMillis() < end) {
+            try { Thread.sleep(25); } catch (InterruptedException e) { return; }
+        }
+    }
+
     static final String BPLUS_RULES =
             "https://raw.githubusercontent.com/Bplus-Software/Bplus-Downloader/main/rules/bplus-rules.json";
     static final long DAY = 24L * 60 * 60 * 1000;
@@ -97,13 +116,23 @@ public class RulesStore {
     }
 
     /** Pure: a downloaded list must look like a filter list of sensible size. */
-    static boolean looksLikeList(byte[] data) {
-        if (data == null || data.length < 100_000 || data.length > 20_000_000) return false;
+    static boolean looksLikeList(byte[] data) { return looksLikeList(data, 100_000); }
+
+    /** Same check with a smaller floor for short lists (Liste AR, uBlock unbreak). */
+    static boolean looksLikeList(byte[] data, int minBytes) {
+        if (data == null || data.length < minBytes || data.length > 20_000_000) return false;
         String head = new String(data, 0, Math.min(200, data.length), StandardCharsets.UTF_8);
         return head.startsWith("[Adblock") || head.contains("! Title:");
     }
 
     // ---------------------------------------------------------------- loading
+
+    /** Pure: a downloaded hosts file must look like one (0.0.0.0 / 127.0.0.1 lines) and have sensible size. */
+    static boolean looksLikeHosts(byte[] data, int minBytes) {
+        if (data == null || data.length < minBytes || data.length > 20_000_000) return false;
+        String text = new String(data, 0, Math.min(4000, data.length), StandardCharsets.UTF_8);
+        return text.contains("\n0.0.0.0 ") || text.contains("\n127.0.0.1 ");
+    }
 
     /** Builds the engine from the stored lists and our rules. Safe to call from a background thread. */
     public static void load(Context ctx) {
@@ -117,26 +146,31 @@ public class RulesStore {
                 y.fields.add("adPlacements");
             }
             yt = y;
-            FilterEngine ads = engineFrom(ctx, "easylist.txt");
+            FilterEngine ads = engineFrom(ctx, "easylist.txt", "ubo-filters.txt", "ubo-unbreak.txt");
             for (String l : y.filters) ads.addLine(l);
-            FilterEngine privacy = engineFrom(ctx, "easyprivacy.txt");
+            FilterEngine privacy = engineFrom(ctx, "easyprivacy.txt", "ubo-privacy.txt");
+            FilterEngine.setArabic(Prefs.listAr() ? engineFrom(ctx, "liste_ar.txt") : new FilterEngine());
             FilterEngine cookies = Prefs.shieldCookies() ? engineFrom(ctx, "cookies.txt") : new FilterEngine();
             FilterEngine annoy = Prefs.shieldAnnoy() ? engineFrom(ctx, "annoyances.txt") : new FilterEngine();
             FilterEngine.setLists(ads, privacy, cookies, annoy);
         } catch (Throwable t) {
             lastError = String.valueOf(t.getMessage());
+        } finally {
+            rulesReady = true;
         }
     }
 
-    private static FilterEngine engineFrom(Context ctx, String name) {
+    private static FilterEngine engineFrom(Context ctx, String... names) {
         FilterEngine e = new FilterEngine();
-        File f = new File(dir(ctx), name);
-        if (!f.exists()) return e;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                new FileInputStream(f), StandardCharsets.UTF_8))) {
-            e.addLines(r);
-        } catch (Exception ignored) {
-            // a bad file leaves this list empty; the others still work
+        for (String name : names) {
+            File f = new File(dir(ctx), name);
+            if (!f.exists()) continue;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(f), StandardCharsets.UTF_8))) {
+                e.addLines(r);
+            } catch (Exception ignored) {
+                // a bad file leaves this list empty; the others still work
+            }
         }
         return e;
     }
@@ -144,8 +178,11 @@ public class RulesStore {
     /** After a switch changes: fetch a list that is on but missing, then rebuild. */
     public static void refreshForPrefs(Context ctx) {
         boolean missing = (Prefs.shieldCookies() && !new File(dir(ctx), "cookies.txt").exists())
-                || (Prefs.shieldAnnoy() && !new File(dir(ctx), "annoyances.txt").exists());
-        if (missing && !updating) updateAsync(ctx, null); else loadAsync(ctx);
+                || (Prefs.shieldAnnoy() && !new File(dir(ctx), "annoyances.txt").exists())
+                || (Prefs.listAr() && !new File(dir(ctx), "liste_ar.txt").exists())
+                || (Prefs.shieldMalware() && !new File(dir(ctx), "malware-hosts.txt").exists());
+        if (missing && !updating) updateAsync(ctx, null);
+        else { loadAsync(ctx); AdBlocker.reload(ctx); }
     }
 
     public static void loadAsync(Context ctx) {
@@ -181,6 +218,7 @@ public class RulesStore {
             if (ok) {
                 Prefs.rulesUpdated(System.currentTimeMillis());
                 load(app);
+                AdBlocker.reload(app);
             }
             if (cb != null) cb.done(ok);
         }, "rules-update").start();
@@ -201,6 +239,22 @@ public class RulesStore {
         if (Prefs.shieldAnnoy()) {
             byte[] an = fetch(ANNOY);
             if (looksLikeList(an)) { replace(ctx, "annoyances.txt", an); any = true; }
+        }
+        byte[] uf = fetch(UBO_FILTERS);
+        if (looksLikeList(uf, 100_000)) { replace(ctx, "ubo-filters.txt", uf); any = true; }
+        byte[] ub = fetch(UBO_UNBREAK);
+        if (looksLikeList(ub, 20_000)) { replace(ctx, "ubo-unbreak.txt", ub); any = true; }
+        byte[] up = fetch(UBO_PRIVACY);
+        if (looksLikeList(up, 20_000)) { replace(ctx, "ubo-privacy.txt", up); any = true; }
+        if (Prefs.listAr()) {
+            byte[] ar = fetch(ARABIC);
+            if (looksLikeList(ar, 20_000)) { replace(ctx, "liste_ar.txt", ar); any = true; }
+        }
+        byte[] hs = fetch(HOSTS);
+        if (looksLikeHosts(hs, 500_000)) { replace(ctx, "hosts.txt", hs); any = true; }
+        if (Prefs.shieldMalware()) {
+            byte[] mh = fetch(MALWARE_HOSTS);
+            if (looksLikeHosts(mh, 5_000)) { replace(ctx, "malware-hosts.txt", mh); any = true; }
         }
         try {
             byte[] mine = fetch(BPLUS_RULES);

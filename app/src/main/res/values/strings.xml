@@ -178,4 +178,9 @@
     <string name="torrent_failed">Torrent failed</string>
     <string name="about_torrent_credit">Torrents: jlibtorrent (MIT License, FrostWire) and libtorrent (BSD 3-clause License, Arvid Norberg), with Boost and OpenSSL. https://github.com/frostwire/frostwire-jlibtorrent</string>
     <string name="bad_torrent">That is not a valid .torrent file</string>
+    <string name="dash_video_only">video only (no audio)</string>
+    <string name="dash_unsupported">not supported</string>
+    <string name="set_malware">Block malicious sites</string>
+    <string name="set_list_ar">Arabic site filters (Liste AR)</string>
+    <string name="about_lists_title">Block lists used</string>
 </resources>

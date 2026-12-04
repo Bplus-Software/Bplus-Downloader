@@ -20,6 +20,15 @@ public class AboutActivity extends Activity {
     private static final int[] APP_DESC = {R.string.about_d_player, R.string.about_d_share,
             R.string.about_d_tweaks, R.string.about_d_cad, R.string.about_this_app};
 
+    /** Every filter list the blocker uses: name, author, license. GPL and CC BY-SA ask for this credit. */
+    static final String[][] LIST_CREDITS = {
+            {"EasyList, EasyPrivacy, EasyList Cookie", "The EasyList authors (easylist.to)", "GPLv3 or CC BY-SA 3.0"},
+            {"Liste AR (Arabic sites)", "smed79 and EasyList contributors", "CC BY-SA 3.0"},
+            {"uBlock filters, Unbreak, Privacy", "uBlock Origin project (uBlockOrigin/uAssets)", "GPL-3.0-or-later"},
+            {"StevenBlack/hosts", "Steven Black and contributors", "MIT"},
+            {"Malicious URL Blocklist", "curbengh, built on URLhaus by abuse.ch", "CC0 1.0"},
+    };
+
     @Override
     protected void attachBaseContext(Context newBase) {
         Prefs.init(newBase);
@@ -107,6 +116,17 @@ public class AboutActivity extends Activity {
             btns.addView(bt, lp);
         }
         root.addView(btns);
+
+        // block-list credits: name, author, license for every list
+        root.addView(sectionTitle(getString(R.string.about_lists_title)));
+        LinearLayout lc = card();
+        for (String[] c : LIST_CREDITS) {
+            TextView n = text(c[0], 0xFFF0F2F5, 14, true);
+            n.setPadding(0, dp(6), 0, 0);
+            lc.addView(n);
+            lc.addView(text(c[1] + " \u00b7 " + c[2], 0xFF969CA4, 12, false));
+        }
+        root.addView(lc, cardLp());
 
         // filter list credit (lists are downloaded on the device, not bundled)
         TextView credit = text(getString(R.string.about_lists_credit) + "\n" + getString(R.string.about_torrent_credit), 0xFF969CA4, 12, false);

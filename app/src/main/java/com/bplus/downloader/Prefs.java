@@ -34,6 +34,10 @@ public class Prefs {
     public static void shieldTrackers(boolean v) { p.edit().putBoolean("shield_trackers", v).apply(); }
     public static boolean shieldCookies() { return p.getBoolean("shield_cookies", true); }
     public static void shieldCookies(boolean v) { p.edit().putBoolean("shield_cookies", v).apply(); }
+    public static boolean shieldMalware() { return p.getBoolean("shield_malware", true); }
+    public static void shieldMalware(boolean v) { p.edit().putBoolean("shield_malware", v).apply(); }
+    public static boolean listAr() { return p.getBoolean("list_ar", true); }
+    public static void listAr(boolean v) { p.edit().putBoolean("list_ar", v).apply(); }
     public static boolean shieldAnnoy() { return p.getBoolean("shield_annoy", false); }
     public static void shieldAnnoy(boolean v) { p.edit().putBoolean("shield_annoy", v).apply(); }
 

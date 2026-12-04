@@ -40,7 +40,7 @@ public class FilterEngineTest {
         assertFalse(f.shouldBlock("https://x.net/adframe.html", "c.com"));
     }
     @Test public void unsupportedAreSkipped() {
-        FilterEngine f = e("||a.com^$popup", "/regex[0-9]/", "||b.com^$redirect=noop.js", "||c.com^$removeparam=x", "||d.com^$document");
+        FilterEngine f = e("/regex[0-9]/", "||b.com^$redirect=noop.js", "||c.com^$removeparam=x", "||d.com^$document");
         assertEquals(0, f.networkRuleCount());
         assertFalse(f.shouldBlock("https://a.com/x.js", "z.com"));
     }

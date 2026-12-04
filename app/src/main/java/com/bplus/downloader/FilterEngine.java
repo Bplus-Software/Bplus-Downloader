@@ -34,6 +34,7 @@ public class FilterEngine {
         int party;            // 0 any, 1 third-party only, 2 first-party only
         String[] domInc, domExc;
         int types, notTypes; // request-type masks (0 = any)
+        boolean popup;       // $popup: applies to navigations that open a new page
     }
 
     private static class Index {
@@ -94,11 +95,13 @@ public class FilterEngine {
 
     private final Index block = new Index();
     private final Index allow = new Index();
+    private final Index popupBlock = new Index();
+    private final Index popupAllow = new Index();
     private final List<String> generic = new ArrayList<>();
     private final Map<String, List<String>> perDomain = new HashMap<>();
     private int cosmeticCount;
 
-    public int networkRuleCount() { return block.count + allow.count; }
+    public int networkRuleCount() { return block.count + allow.count + popupBlock.count + popupAllow.count; }
     public int cosmeticRuleCount() { return cosmeticCount; }
 
     // ---------------------------------------------------------------- parsing
@@ -214,6 +217,30 @@ public class FilterEngine {
         return 0;
     }
 
+    /**
+     * Request type from the Sec-Fetch-Dest header Chromium sends, which is exact; falls back
+     * to the URL/Accept guess when the header is absent or says nothing useful.
+     */
+    public static int typeOf(String url, String accept, String requestedWith, String secFetchDest, boolean mainFrame) {
+        if (mainFrame || url == null) return 0;
+        if (secFetchDest != null) {
+            switch (secFetchDest.trim().toLowerCase(Locale.US)) {
+                case "script": case "worker": case "sharedworker": case "serviceworker": return T_SCRIPT;
+                case "style": return T_STYLE;
+                case "image": return T_IMAGE;
+                case "font": return T_FONT;
+                case "video": case "audio": case "track": return T_MEDIA;
+                case "iframe": case "frame": return T_SUBDOC;
+                case "object": case "embed": return T_OBJECT;
+                case "empty":
+                    if (requestedWith != null && requestedWith.equalsIgnoreCase("XMLHttpRequest")) return T_XHR;
+                    break; // fetch(), beacons and pings all say "empty": not told apart
+                default: break;
+            }
+        }
+        return typeOf(url, accept, requestedWith, mainFrame);
+    }
+
     private void addNetwork(String line) {
         boolean exception = false;
         if (line.startsWith("@@")) { exception = true; line = line.substring(2); }
@@ -227,6 +254,7 @@ public class FilterEngine {
                 if (ol.equals("third-party") || ol.equals("3p")) r.party = 1;
                 else if (ol.equals("~third-party") || ol.equals("1p") || ol.equals("first-party")) r.party = 2;
                 else if (ol.equals("important") || ol.equals("match-case")) { /* ignored */ }
+                else if (ol.equals("popup")) r.popup = true;
                 else if (typeBit(ol.startsWith("~") ? ol.substring(1) : ol) != 0) {
                     int b = typeBit(ol.startsWith("~") ? ol.substring(1) : ol);
                     if (ol.startsWith("~")) r.notTypes |= b; else r.types |= b;
@@ -251,6 +279,12 @@ public class FilterEngine {
         if (line.length() < 3 || line.replace("*", "").replace("^", "").length() < 3) return;
         if (line.indexOf(' ') >= 0) return;
         r.pattern = line;
+        if (r.popup) {
+            // a popup rule that also names other request types is not honoured exactly: skip it
+            if (r.types != 0 || r.notTypes != 0) return;
+            (exception ? popupAllow : popupBlock).add(r);
+            return;
+        }
         (exception ? allow : block).add(r);
     }
 
@@ -363,6 +397,22 @@ public class FilterEngine {
         }
     }
 
+    /** True when navigating to url (opened from pageHost) matches a $popup block rule and no $popup exception. */
+    public boolean popupBlocked(String url, String pageHost) {
+        if (url == null || popupBlock.count == 0) return false;
+        try {
+            String lower = url.toLowerCase(Locale.US);
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false;
+            String host = hostOf(lower);
+            if (host.isEmpty()) return false;
+            boolean third = isThirdParty(host, pageHost);
+            if (popupAllow.count > 0 && popupAllow.matches(lower, host, third, pageHost, 0)) return false;
+            return popupBlock.matches(lower, host, third, pageHost, 0);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static String hostOf(String lowerUrl) {
         int s = lowerUrl.indexOf("://");
         s = s < 0 ? 0 : s + 3;
@@ -425,6 +475,22 @@ public class FilterEngine {
     private static volatile FilterEngine cookiesE = new FilterEngine();
     private static volatile FilterEngine annoyE = new FilterEngine();
 
+    private static volatile FilterEngine arabicE = new FilterEngine();
+
+    public static void setArabic(FilterEngine e) { arabicE = e; }
+
+    /** Liste AR (Arabic sites), when its switch is on. */
+    public static boolean blockedByArabic(String url, String pageHost, int type) {
+        return arabicE.shouldBlock(url, pageHost, type);
+    }
+
+    public static List<String> selectorsArabic(String host) { return arabicE.selectorsFor(host); }
+
+    /** $popup rules from the ads lists (and Liste AR when on). */
+    public static boolean popupBlockedBy(String url, String pageHost, boolean arabic) {
+        return current.popupBlocked(url, pageHost) || (arabic && arabicE.popupBlocked(url, pageHost));
+    }
+
     public static void setLists(FilterEngine ads, FilterEngine privacy, FilterEngine cookies, FilterEngine annoy) {
         current = ads; privacyE = privacy; cookiesE = cookies; annoyE = annoy;
     }
@@ -448,7 +514,7 @@ public class FilterEngine {
     }
 
     public static int totalRules() {
-        FilterEngine[] all = {current, privacyE, cookiesE, annoyE};
+        FilterEngine[] all = {current, privacyE, cookiesE, annoyE, arabicE};
         int n = 0;
         for (FilterEngine e : all) n += e.networkRuleCount() + e.cosmeticRuleCount();
         return n;

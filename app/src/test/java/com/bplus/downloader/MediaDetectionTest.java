@@ -29,7 +29,7 @@ public class MediaDetectionTest {
         assertFalse(BrowserFragment.isMediaUrl("https://rr1.googlevideo.com/videoplayback?id=xx"));
         assertFalse(BrowserFragment.isMediaUrl("blob:https://m.youtube.com/1234"));
         assertFalse(BrowserFragment.isMediaUrl("https://m.youtube.com/watch?v=abc"));
-        // DASH manifests are not supported in v1 (would need re-muxing)
-        assertFalse(BrowserFragment.isMediaUrl("https://cdn.example.com/v/manifest.mpd"));
+        // DASH manifests are detected since 1.0.23 (video-only rows are labelled)
+        assertTrue(BrowserFragment.isMediaUrl("https://cdn.example.com/v/manifest.mpd"));
     }
 }

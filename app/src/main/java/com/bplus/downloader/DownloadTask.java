@@ -11,7 +11,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -57,6 +59,7 @@ public class DownloadTask {
             save();
             DownloadService.notifyChanged(ctx);
             if (DownloadStore.KIND_HLS.equals(item.kind)) runHls();
+            else if (DownloadStore.KIND_DASH.equals(item.kind)) runDash();
             else runDirect();
         } catch (PausedException e) {
             if (!DownloadStore.ST_WAITING_WIFI.equals(item.state))
@@ -381,12 +384,12 @@ public class DownloadTask {
 
     private void runHls() throws Exception {
         checkNetwork();
-        M3U8.Playlist pl = M3U8.fetch(item.url);
+        M3U8.Playlist pl = M3U8.fetch(item.url, item.referer);
         if (pl.isMaster) {
             // pick the first (highest) variant; the quality sheet normally
             // resolves variants before enqueueing
             if (pl.variants.isEmpty()) throw new Exception("empty master playlist");
-            pl = M3U8.fetch(pl.variants.get(0).url);
+            pl = M3U8.fetch(pl.variants.get(0).url, item.referer);
         }
         if (pl.encrypted) throw new ProtectedException();
         if (pl.live) throw new Exception("live stream");
@@ -486,13 +489,124 @@ public class DownloadTask {
         }
     }
 
+    // ------------------------------------------------------------------ DASH
+
+    private void runDash() throws Exception {
+        checkNetwork();
+        String[] split = Dash.splitVariant(item.url);
+        Dash.Manifest m = Dash.fetch(split[0], item.referer);
+        if (m.drm) throw new ProtectedException();
+        if (m.live) throw new Exception("live stream");
+        Dash.Variant v = pickVariant(m, split[1]);
+        if (v == null) throw new Exception("no downloadable stream");
+
+        if (item.name == null || item.name.isEmpty())
+            item.name = Util.ensureExt(Util.guessFilename(split[0], null), ".mp4");
+        save();
+        DownloadService.notifyChanged(ctx);
+
+        File dir = new File(ctx.getCacheDir(), "dl/" + item.id);
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+
+        if (v.segments.isEmpty() && v.baseUrl != null && v.initUrl == null) {
+            // single-file representation: the direct path with range resume
+            Probe pr = probe(v.baseUrl);
+            item.total = pr.length;
+            item.resumable = pr.ranges && pr.length > 0;
+            save();
+            File partFile = new File(dir, "single.part");
+            fetchTo(partFile, v.baseUrl, item.resumable, item.total);
+            try (FileInputStream in = new FileInputStream(partFile)) {
+                copyToPublic(in, item.name, "video/mp4");
+            }
+        } else if (!v.segments.isEmpty()) {
+            // init segment then media segments, concatenated as DASH is read back
+            item.resumable = true;
+            item.total = -1; // not knowable up front; UI shows unknown
+            save();
+            File outFile = new File(dir, "video.mp4");
+            File idxFile = new File(dir, "seg.idx");
+            List<String> pieces = new ArrayList<>();
+            if (v.initUrl != null) pieces.add(v.initUrl);
+            pieces.addAll(v.segments);
+            long[] st = parseHlsState(readText(idxFile));
+            long have = outFile.exists() ? outFile.length() : 0;
+            if (st[0] > pieces.size() || st[1] > have) st = new long[]{0, 0};
+            try (RandomAccessFile f = new RandomAccessFile(outFile, "rw")) {
+                f.setLength(st[1]);
+            }
+            item.downloaded = st[1];
+            long committed = st[1];
+            for (int i = (int) st[0]; i < pieces.size(); i++) {
+                checkPaused();
+                checkNetwork();
+                downloadSegment(pieces.get(i), outFile, committed);
+                committed = outFile.length();
+                writeText(idxFile, (i + 1) + "," + committed);
+            }
+            try (FileInputStream in = new FileInputStream(outFile)) {
+                copyToPublic(in, item.name, "video/mp4");
+            }
+        } else {
+            throw new Exception("no downloadable stream");
+        }
+
+        cleanup(dir);
+        item.file = Util.lastSaved.get();
+        item.state = DownloadStore.ST_DONE;
+        save();
+        DownloadService.notifyChanged(ctx);
+        DownloadService.notifyDone(ctx, item);
+    }
+
+    /** Pure: the variant the quality sheet asked for, else the best downloadable one. */
+    static Dash.Variant pickVariant(Dash.Manifest m, String id) {
+        Dash.Variant best = null;
+        for (Dash.Variant v : m.variants) {
+            boolean usable = !v.segments.isEmpty() || (v.baseUrl != null && v.initUrl == null);
+            if (!usable) continue;
+            if (id != null && id.equals(v.id)) return v;
+            if (best == null || v.bandwidth > best.bandwidth) best = v;
+        }
+        return best;
+    }
+
     // ------------------------------------------------------------------ misc
+
+    /**
+     * Pure: the session headers worth sending with a media request - the Referer of
+     * the page that served the media and that page's cookies. Empty when there are none.
+     */
+    static Map<String, String> sessionHeaderMap(String referer, String cookie) {
+        Map<String, String> h = new LinkedHashMap<>();
+        if (referer != null && referer.startsWith("http")) h.put("Referer", referer);
+        if (cookie != null && !cookie.isEmpty()) h.put("Cookie", cookie);
+        return h;
+    }
+
+    /**
+     * Adds the browsing session's headers so a CDN that served the media to the page
+     * also serves it to the downloader. No login bypass: these are the user's own
+     * headers for a URL the site already served them.
+     */
+    public static void applySessionHeaders(HttpURLConnection c, String referer, String targetUrl) {
+        for (Map.Entry<String, String> e : sessionHeaderMap(referer, null).entrySet())
+            c.setRequestProperty(e.getKey(), e.getValue());
+        try {
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            String cookie = cm.getCookie(targetUrl);
+            if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+        } catch (Throwable ignored) {
+        }
+    }
 
     private HttpURLConnection open(String u) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestProperty("User-Agent", USER_AGENT);
+        applySessionHeaders(c, item.referer, u);
         return c;
     }
 

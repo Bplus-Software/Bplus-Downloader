@@ -31,7 +31,12 @@ public class M3U8 {
     }
 
     public static Playlist fetch(String urlString) throws Exception {
+        return fetch(urlString, null);
+    }
+
+    public static Playlist fetch(String urlString, String referer) throws Exception {
         HttpURLConnection c = open(urlString);
+        DownloadTask.applySessionHeaders(c, referer, urlString);
         StringBuilder sb = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
             String line;

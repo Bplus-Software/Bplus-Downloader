@@ -178,4 +178,9 @@
     <string name="torrent_failed">فشل التورنت</string>
     <string name="about_torrent_credit">التورنت: jlibtorrent (رخصة MIT، FrostWire) و libtorrent (رخصة BSD 3-clause، Arvid Norberg) مع Boost و OpenSSL. https://github.com/frostwire/frostwire-jlibtorrent</string>
     <string name="bad_torrent">ده مش ملف torrent صالح</string>
+    <string name="dash_video_only">فيديو فقط (بدون صوت)</string>
+    <string name="dash_unsupported">غير مدعوم</string>
+    <string name="set_malware">حظر المواقع الخبيثة</string>
+    <string name="set_list_ar">قوائم المواقع العربية (Liste AR)</string>
+    <string name="about_lists_title">قوائم الحظر المستخدمة</string>
 </resources>

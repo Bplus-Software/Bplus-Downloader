@@ -96,6 +96,8 @@ public class SettingsActivity extends Activity {
         toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
         toggleRow(R.string.set_trackers, Prefs.shieldTrackers(), on -> { Prefs.shieldTrackers(on); RulesStore.refreshForPrefs(this); });
+        toggleRow(R.string.set_malware, Prefs.shieldMalware(), on -> { Prefs.shieldMalware(on); RulesStore.refreshForPrefs(this); });
+        toggleRow(R.string.set_list_ar, Prefs.listAr(), on -> { Prefs.listAr(on); RulesStore.refreshForPrefs(this); });
         toggleRow(R.string.set_cookie_notices, Prefs.shieldCookies(), on -> { Prefs.shieldCookies(on); RulesStore.refreshForPrefs(this); });
         toggleRow(R.string.set_annoyances, Prefs.shieldAnnoy(), on -> { Prefs.shieldAnnoy(on); RulesStore.refreshForPrefs(this); });
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);

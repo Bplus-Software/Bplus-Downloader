@@ -108,7 +108,7 @@ public class BrowserFragment extends Fragment {
     }
 
     private static final String[] MEDIA_EXT = {
-            ".mp4", ".webm", ".mkv", ".mov", ".m4v", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".m3u8"
+            ".mp4", ".webm", ".mkv", ".mov", ".m4v", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".m3u8", ".mpd"
     };
 
     @Override
@@ -261,8 +261,10 @@ public class BrowserFragment extends Fragment {
         @android.webkit.JavascriptInterface
         public String cosmetic(String host) {
             try {
-                return new org.json.JSONArray(FilterEngine.selectorsFrom(host, true, Prefs.shieldTrackers(),
-                        Prefs.shieldCookies(), Prefs.shieldAnnoy())).toString();
+                java.util.List<String> sels = new java.util.ArrayList<>(FilterEngine.selectorsFrom(host, true,
+                        Prefs.shieldTrackers(), Prefs.shieldCookies(), Prefs.shieldAnnoy()));
+                if (Prefs.listAr()) sels.addAll(FilterEngine.selectorsArabic(host));
+                return new org.json.JSONArray(sels).toString();
             } catch (Exception e) {
                 return "[]";
             }
@@ -717,6 +719,9 @@ public class BrowserFragment extends Fragment {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             String url = req.getUrl().toString();
             if (isMediaUrl(url)) addCandidate(tab, url);
+            // like uBlock's "suspend network until lists are loaded": the first requests
+            // wait (on this network thread, never the UI) so the first page is filtered too
+            if (!RulesStore.isReady() && Prefs.adBlock()) RulesStore.awaitReady(2500);
             // YouTube blocking is cosmetic-only (fail-safe): no main-frame HTML
             // interception or response rewriting, so playback paths are untouched.
             // paused site: nothing is intercepted for this page, including
@@ -730,9 +735,11 @@ public class BrowserFragment extends Fragment {
             if (Prefs.adBlock() && !req.isForMainFrame() && !Prefs.adblockDisabledFor(tab.host)) {
                 java.util.Map<String, String> hd = req.getRequestHeaders();
                 int type = FilterEngine.typeOf(url, hd == null ? null : hd.get("Accept"),
-                        hd == null ? null : hd.get("X-Requested-With"), false);
+                        hd == null ? null : hd.get("X-Requested-With"),
+                        hd == null ? null : hd.get("Sec-Fetch-Dest"), false);
                 if (FilterEngine.blockedBy(url, tab.host, type, true, Prefs.shieldTrackers(),
-                        Prefs.shieldCookies(), Prefs.shieldAnnoy())) {
+                        Prefs.shieldCookies(), Prefs.shieldAnnoy())
+                        || (Prefs.listAr() && FilterEngine.blockedByArabic(url, tab.host, type))) {
                     tab.blockedCount++;
                     updateBadge(tab);
                     return AdBlocker.standIn(type);
@@ -746,6 +753,14 @@ public class BrowserFragment extends Fragment {
             String url = req.getUrl().toString();
             if (url.startsWith("intent://") || url.startsWith("tel:")
                     || url.startsWith("mailto:") || url.startsWith("market:")) {
+                return true;
+            }
+            if (Prefs.popupBlock() && Prefs.adBlock() && !Prefs.adblockDisabledFor(tab.host)
+                    && !tab.host.isEmpty() && !safeHost(url).equals(tab.host)
+                    && FilterEngine.popupBlockedBy(url, tab.host, Prefs.listAr())) {
+                // a $popup rule from the filter lists names this address
+                tab.blockedCount++;
+                updateBadge(tab);
                 return true;
             }
             if (Prefs.popupBlock() && !Prefs.adblockDisabledFor(tab.host)
@@ -838,9 +853,26 @@ public class BrowserFragment extends Fragment {
     static boolean isMediaUrl(String url) {
         String lower = url.toLowerCase(Locale.US);
         int q = lower.indexOf('?');
-        if (q >= 0) lower = lower.substring(0, q);
-        for (String ext : MEDIA_EXT) if (lower.endsWith(ext)) return true;
-        return false;
+        String path = q >= 0 ? lower.substring(0, q) : lower;
+        for (String ext : MEDIA_EXT) if (path.endsWith(ext)) return true;
+        return manifestKind(url) != null;
+    }
+
+    /** "hls" or "dash" for a manifest URL, including ones whose path does not end in the extension. */
+    static String manifestKind(String url) {
+        if (url == null) return null;
+        String lower = url.toLowerCase(Locale.US);
+        int q = lower.indexOf('?');
+        String path = q >= 0 ? lower.substring(0, q) : lower;
+        String query = q >= 0 ? lower.substring(q + 1) : "";
+        if (path.endsWith(".m3u8")) return DownloadStore.KIND_HLS;
+        if (path.endsWith(".mpd")) return DownloadStore.KIND_DASH;
+        if (path.contains(".m3u8/") || path.contains("/m3u8/")
+                || query.contains("format=m3u8") || query.contains("type=m3u8")
+                || query.contains("fmt=m3u8") || query.contains("=.m3u8")) return DownloadStore.KIND_HLS;
+        if (path.contains(".mpd/") || query.contains("format=mpd") || query.contains("type=mpd")
+                || query.contains("format=dash") || query.contains("type=dash")) return DownloadStore.KIND_DASH;
+        return null;
     }
 
     private void addCandidate(Tab tab, String url) {
@@ -897,6 +929,7 @@ public class BrowserFragment extends Fragment {
         String url;
         String kind;   // direct | hls
         long size = -1;
+        String note;   // e.g. video only
     }
 
     private void showQualitySheet() {
@@ -910,9 +943,13 @@ public class BrowserFragment extends Fragment {
         for (String u : urls) {
             Option o = new Option();
             o.url = u;
-            if (u.toLowerCase(Locale.US).contains(".m3u8")) {
+            String mk = manifestKind(u);
+            if (DownloadStore.KIND_HLS.equals(mk)) {
                 o.kind = DownloadStore.KIND_HLS;
                 o.label = "HLS";
+            } else if (DownloadStore.KIND_DASH.equals(mk)) {
+                o.kind = DownloadStore.KIND_DASH;
+                o.label = "DASH";
             } else {
                 o.kind = DownloadStore.KIND_DIRECT;
                 o.label = Util.guessFilename(u, null);
@@ -927,7 +964,7 @@ public class BrowserFragment extends Fragment {
 
         boolean allAudio = true, allVideo = true;
         for (Option o : options) {
-            int ty = DownloadStore.KIND_HLS.equals(o.kind) ? Util.T_VIDEO : Util.typeOf(o.name);
+            int ty = (DownloadStore.KIND_HLS.equals(o.kind) || DownloadStore.KIND_DASH.equals(o.kind)) ? Util.T_VIDEO : Util.typeOf(o.name);
             if (ty != Util.T_AUDIO) allAudio = false;
             if (ty != Util.T_VIDEO) allVideo = false;
         }
@@ -1030,7 +1067,8 @@ public class BrowserFragment extends Fragment {
         Runnable render = new Runnable() {
             @Override public void run() {
                 rows.removeAllViews();
-                boolean single = options.size() == 1 && !DownloadStore.KIND_HLS.equals(options.get(0).kind);
+                boolean single = options.size() == 1 && !DownloadStore.KIND_HLS.equals(options.get(0).kind)
+                        && !DownloadStore.KIND_DASH.equals(options.get(0).kind);
                 for (int i = 0; i < options.size(); i++) {
                     Option o = options.get(i);
                     String sz = o.size > 0 ? Util.formatBytes(o.size) : getString(R.string.size_unknown);
@@ -1067,7 +1105,7 @@ public class BrowserFragment extends Fragment {
                     dot.setBackground(dbg);
                     row.addView(dot, new LinearLayout.LayoutParams(dp(18), dp(18)));
                     TextView lb = new TextView(act);
-                    lb.setText(o.label);
+                    lb.setText(o.note == null ? o.label : o.label + " \u00b7 " + o.note);
                     lb.setTextColor(getResources().getColor(R.color.text));
                     lb.setTextSize(15);
                     lb.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1096,8 +1134,12 @@ public class BrowserFragment extends Fragment {
             it.id = DownloadService.newId();
             it.url = o.url;
             it.kind = o.kind;
+            WebView pageW = web();
+            it.referer = pageW == null ? null : pageW.getUrl();
             it.name = o.kind.equals(DownloadStore.KIND_HLS)
                     ? Util.ensureExt("video-" + it.id, ".ts")
+                    : o.kind.equals(DownloadStore.KIND_DASH)
+                    ? Util.ensureExt("video-" + it.id, ".mp4")
                     : (o.name != null ? o.name : Util.guessFilename(o.url, null));
             it.total = o.size;
             it.createdAt = System.currentTimeMillis();
@@ -1109,13 +1151,15 @@ public class BrowserFragment extends Fragment {
         dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f),
                 ViewGroup.LayoutParams.WRAP_CONTENT);
 
+        WebView probeWeb = web();
+        final String pageUrl = probeWeb == null ? null : probeWeb.getUrl();
         new Thread(() -> {
             List<Option> resolved = new ArrayList<>(options);
             for (int i = 0; i < options.size(); i++) {
                 Option o = options.get(i);
                 try {
                     if (DownloadStore.KIND_HLS.equals(o.kind)) {
-                        M3U8.Playlist pl = M3U8.fetch(o.url);
+                        M3U8.Playlist pl = M3U8.fetch(o.url, pageUrl);
                         if (pl.encrypted) {
                             o.label = o.label + " (protected)";
                         } else if (pl.isMaster && !pl.variants.isEmpty()) {
@@ -1132,6 +1176,32 @@ public class BrowserFragment extends Fragment {
                         } else if (pl.live) {
                             o.label = o.label + " (live)";
                         }
+                    } else if (DownloadStore.KIND_DASH.equals(o.kind)) {
+                        Dash.Manifest dm = Dash.fetch(o.url, pageUrl);
+                        int at = resolved.indexOf(o);
+                        if (dm.drm) {
+                            o.label = o.label + " (protected)";
+                        } else if (dm.live) {
+                            o.label = o.label + " (live)";
+                        } else {
+                            List<Option> found = new ArrayList<>();
+                            for (Dash.Variant dv : dm.variants) {
+                                boolean usable = !dv.segments.isEmpty() || (dv.baseUrl != null && dv.initUrl == null);
+                                if (!usable || dv.height <= 0 && dv.hasAudio) continue; // audio-only tracks are not offered as video
+                                Option vo = new Option();
+                                vo.kind = DownloadStore.KIND_DASH;
+                                vo.url = Dash.withVariant(o.url, dv.id);
+                                vo.label = dv.label;
+                                vo.note = dv.hasAudio ? null : getString(R.string.dash_video_only);
+                                found.add(vo);
+                            }
+                            if (!found.isEmpty()) {
+                                resolved.remove(o);
+                                resolved.addAll(at, found);
+                            } else {
+                                o.label = o.label + " (" + getString(R.string.dash_unsupported) + ")";
+                            }
+                        }
                     } else if (o.size <= 0) {
                         java.net.HttpURLConnection c = (java.net.HttpURLConnection)
                                 new java.net.URL(o.url).openConnection();
@@ -1139,6 +1209,7 @@ public class BrowserFragment extends Fragment {
                         c.setConnectTimeout(8000);
                         c.setReadTimeout(8000);
                         c.setRequestProperty("User-Agent", DownloadTask.USER_AGENT);
+                        DownloadTask.applySessionHeaders(c, pageUrl, o.url);
                         long len = c.getContentLengthLong();
                         c.disconnect();
                         if (len > 0) o.size = len;
