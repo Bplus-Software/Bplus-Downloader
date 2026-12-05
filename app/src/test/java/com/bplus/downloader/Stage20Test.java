@@ -53,7 +53,7 @@ public class Stage20Test {
         assertFalse(Prefs.torrentAck());
     }
     @Test public void settingsOpens() {
-        Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        LaunchSmokeTest.overlay(new SettingsActivity());
     }
     @Test public void viewIntentIgnoresOthers() {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();

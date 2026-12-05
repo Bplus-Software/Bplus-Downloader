@@ -35,6 +35,8 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
     @Override
     public View onCreateView(LayoutInflater inf, ViewGroup c, Bundle b) {
         View v = inf.inflate(R.layout.fragment_downloads, c, false);
+        v.setBackgroundColor(0xFF0F1424); // opaque: it sits on top of the (still running) browser
+        v.setClickable(true);
         store = DownloadStore.get(getActivity());
         list = v.findViewById(R.id.listDownloads);
         empty = v.findViewById(R.id.emptyView);
@@ -47,6 +49,11 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
         tabFinished.setOnClickListener(x -> selectTab(true));
         v.findViewById(R.id.btnSettings).setOnClickListener(x ->
                 startActivity(new Intent(getActivity(), SettingsActivity.class)));
+
+        final android.widget.EditText paste = v.findViewById(R.id.pasteLink);
+        final Runnable go = () -> pasteDownload(paste);
+        v.findViewById(R.id.pasteGo).setOnClickListener(x -> go.run());
+        paste.setOnEditorActionListener((tv, id, ev) -> { go.run(); return true; });
 
         btnClear = v.findViewById(R.id.btnClearDone);
         btnClear.setOnClickListener(x -> new AlertDialog.Builder(getActivity())
@@ -93,11 +100,11 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
 
     private void selectTab(boolean finished) {
         showFinished = finished;
-        int sel = 0xFF2F7DFF, idleBg = 0x00000000;
+        int sel = 0xFF3F8CFF, idleBg = 0x00000000;
         tabActive.setBackgroundResource(finished ? 0 : R.drawable.bg_tab_sel);
         tabFinished.setBackgroundResource(finished ? R.drawable.bg_tab_sel : 0);
-        tabActive.setTextColor(finished ? 0xFF969CA4 : 0xFFFFFFFF);
-        tabFinished.setTextColor(finished ? 0xFFFFFFFF : 0xFF969CA4);
+        tabActive.setTextColor(finished ? 0xFF98A2B8 : 0xFFFFFFFF);
+        tabFinished.setTextColor(finished ? 0xFFFFFFFF : 0xFF98A2B8);
         refresh();
     }
 
@@ -239,6 +246,29 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();
+    }
+
+    /** "Paste a link" bar: starts a download from a typed or pasted web link. */
+    private void pasteDownload(android.widget.EditText box) {
+        String u = box.getText().toString().trim();
+        String lu = u.toLowerCase(java.util.Locale.US);
+        if (!(lu.startsWith("http://") || lu.startsWith("https://")) || u.indexOf(' ') >= 0) {
+            Toast.makeText(getActivity(), R.string.paste_bad_link, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        DownloadStore.Item it = new DownloadStore.Item();
+        it.id = DownloadService.newId();
+        it.url = u;
+        String mk = BrowserFragment.manifestKind(u);
+        it.kind = mk != null ? mk : DownloadStore.KIND_DIRECT;
+        it.name = DownloadStore.KIND_HLS.equals(it.kind) ? Util.ensureExt("video-" + it.id, ".ts")
+                : DownloadStore.KIND_DASH.equals(it.kind) ? Util.ensureExt("video-" + it.id, ".mp4")
+                : Util.guessFilename(u, null);
+        it.total = -1;
+        it.createdAt = System.currentTimeMillis();
+        DownloadService.enqueue(getActivity(), it);
+        box.setText("");
+        Toast.makeText(getActivity(), R.string.paste_started, Toast.LENGTH_SHORT).show();
     }
 
     private int dp(int v) {

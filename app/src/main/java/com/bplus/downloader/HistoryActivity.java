@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** History + bookmarks browser, two tabs sharing one list. */
-public class HistoryActivity extends Activity {
+public class HistoryActivity extends OverlayPage {
 
     private boolean showingHistory = true;
     private EditText search;
@@ -32,33 +32,25 @@ public class HistoryActivity extends Activity {
     private final Adapter adapter = new Adapter();
 
     @Override
-    protected void attachBaseContext(Context newBase) {
-        Prefs.init(newBase);
-        super.attachBaseContext(MainActivity.applyLanguage(newBase));
-    }
+    protected View createContent(LayoutInflater li, ViewGroup c) {
+        content0 = li.inflate(R.layout.activity_history, c, false);
 
-    @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        Prefs.init(this);
-        setContentView(R.layout.activity_history);
+        search = content0.findViewById(R.id.searchBox);
+        list = content0.findViewById(R.id.list);
+        empty = content0.findViewById(R.id.emptyView);
+        tabHistory = content0.findViewById(R.id.tabHistory);
+        tabBookmarks = content0.findViewById(R.id.tabBookmarks);
+        clearAll = content0.findViewById(R.id.btnClearAll);
 
-        search = findViewById(R.id.searchBox);
-        list = findViewById(R.id.list);
-        empty = findViewById(R.id.emptyView);
-        tabHistory = findViewById(R.id.tabHistory);
-        tabBookmarks = findViewById(R.id.tabBookmarks);
-        clearAll = findViewById(R.id.btnClearAll);
-
-        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+        content0.findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         tabHistory.setOnClickListener(v -> show(true));
         tabBookmarks.setOnClickListener(v -> show(false));
         clearAll.setOnClickListener(v -> {
             if (!showingHistory) return;
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(act())
                     .setTitle(R.string.clear_all)
                     .setPositiveButton(R.string.clear_all, (d, w) -> {
-                        DownloadStore.get(this).clearHistory();
+                        DownloadStore.get(act()).clearHistory();
                         reload();
                     })
                     .setNegativeButton(R.string.cancel, null)
@@ -74,10 +66,10 @@ public class HistoryActivity extends Activity {
         list.setAdapter(adapter);
         list.setOnItemLongClickListener((p, v, pos, id) -> {
             DownloadStore.Entry e = adapter.items.get(pos);
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(act())
                     .setTitle(e.title == null || e.title.isEmpty() ? e.url : e.title)
                     .setItems(new String[]{getString(R.string.delete)}, (d, w) -> {
-                        DownloadStore store = DownloadStore.get(this);
+                        DownloadStore store = DownloadStore.get(act());
                         if (showingHistory) store.deleteHistory(e.url);
                         else store.removeBookmark(e.url);
                         reload();
@@ -87,18 +79,18 @@ public class HistoryActivity extends Activity {
         });
         list.setOnItemClickListener((p, v, pos, id) -> {
             DownloadStore.Entry e = adapter.items.get(pos);
-            android.content.Intent i = new android.content.Intent(this, MainActivity.class);
-            i.setAction(android.content.Intent.ACTION_VIEW);
-            i.setData(android.net.Uri.parse(e.url));
-            startActivity(i);
+            ((MainActivity) act()).openUrlFromOverlay(e.url);
         });
 
         show(true);
+        return content0;
     }
+
+    private View content0;
 
     private void show(boolean history) {
         showingHistory = history;
-        int active = 0xFFF0F2F5, idle = 0xFF969CA4;
+        int active = 0xFFF0F2F5, idle = 0xFF98A2B8;
         tabHistory.setTextColor(history ? active : idle);
         tabHistory.setBackgroundResource(history ? R.drawable.bg_tab_sel : R.drawable.bg_card_round);
         tabHistory.setTypeface(null, history ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
@@ -110,7 +102,7 @@ public class HistoryActivity extends Activity {
     }
 
     private void reload() {
-        DownloadStore store = DownloadStore.get(this);
+        DownloadStore store = DownloadStore.get(act());
         String q = search.getText().toString();
         adapter.items = showingHistory ? store.listHistory(q) : store.listBookmarks(q);
         adapter.notifyDataSetChanged();

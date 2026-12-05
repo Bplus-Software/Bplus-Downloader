@@ -104,6 +104,6 @@ public class Stage19Test {
 
     @Test public void settingsShowsNewRows() {
         Prefs.init(RuntimeEnvironment.getApplication());
-        Robolectric.buildActivity(SettingsActivity.class).setup();
+        LaunchSmokeTest.overlay(new SettingsActivity());
     }
 }

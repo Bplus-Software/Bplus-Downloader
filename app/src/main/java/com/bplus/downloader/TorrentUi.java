@@ -45,7 +45,7 @@ public class TorrentUi {
         et.setMaxLines(4);
         final TextView pick = new TextView(a);
         pick.setText(R.string.torrent_choose_file);
-        pick.setTextColor(0xFF2F7DFF);
+        pick.setTextColor(0xFF3F8CFF);
         pick.setTextSize(15);
         int pad = (int) (16 * a.getResources().getDisplayMetrics().density);
         pick.setPadding(0, pad, 0, 0);

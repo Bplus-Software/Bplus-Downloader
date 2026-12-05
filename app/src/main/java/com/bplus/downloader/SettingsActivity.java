@@ -15,36 +15,28 @@ import android.widget.TextView;
 import android.widget.EditText;
 import android.widget.Toast;
 
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends OverlayPage {
 
     private LinearLayout root;
 
     @Override
-    protected void attachBaseContext(Context newBase) {
-        Prefs.init(newBase);
-        super.attachBaseContext(MainActivity.applyLanguage(newBase));
-    }
+    protected View createContent(android.view.LayoutInflater li, android.view.ViewGroup c) {
 
-    @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        Prefs.init(this);
-
-        LinearLayout outer = new LinearLayout(this);
+        LinearLayout outer = new LinearLayout(act());
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackgroundColor(0xFF0F1115);
+        outer.setBackgroundColor(0xFF0F1424);
 
         // header
-        LinearLayout header = new LinearLayout(this);
+        LinearLayout header = new LinearLayout(act());
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(8), dp(8), dp(16), dp(8));
-        ImageButton back = new ImageButton(this);
+        ImageButton back = new ImageButton(act());
         back.setImageResource(R.drawable.ic_back);
-        back.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        back.setBackgroundColor(0x00000000);
         back.setOnClickListener(v -> finish());
         header.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        TextView title = new TextView(this);
+        TextView title = new TextView(act());
         title.setText(R.string.settings_title);
         title.setTextColor(0xFFF0F2F5);
         title.setTextSize(20);
@@ -53,15 +45,14 @@ public class SettingsActivity extends Activity {
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         outer.addView(header, new LinearLayout.LayoutParams(-1, dp(56)));
 
-        ScrollView scroll = new ScrollView(this);
-        root = new LinearLayout(this);
+        ScrollView scroll = new ScrollView(act());
+        root = new LinearLayout(act());
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(12), dp(4), dp(12), dp(24));
         scroll.addView(root);
         outer.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(outer);
-
         build();
+        return outer;
     }
 
     private void build() {
@@ -83,31 +74,31 @@ public class SettingsActivity extends Activity {
         toggleRow(R.string.set_notify, Prefs.notifyProgress(), Prefs::notifyProgress);
         valueRow(R.string.set_schedule, Prefs.schedMinutes() < 0 ? getString(R.string.off) : Scheduler.label(Prefs.schedMinutes()), v -> pickSchedule());
         valueRow(R.string.pause_all, "", v -> {
-            DownloadService.action(this, DownloadService.ACTION_PAUSE_ALL, null);
-            Toast.makeText(this, R.string.pause_all_done, Toast.LENGTH_SHORT).show();
+            DownloadService.action(act(), DownloadService.ACTION_PAUSE_ALL, null);
+            Toast.makeText(act(), R.string.pause_all_done, Toast.LENGTH_SHORT).show();
         });
         valueRow(R.string.resume_all, "", v -> {
-            DownloadService.action(this, DownloadService.ACTION_RESUME_ALL, null);
-            Toast.makeText(this, R.string.resume_all_done, Toast.LENGTH_SHORT).show();
+            DownloadService.action(act(), DownloadService.ACTION_RESUME_ALL, null);
+            Toast.makeText(act(), R.string.resume_all_done, Toast.LENGTH_SHORT).show();
         });
 
         section(getString(R.string.sec_browser));
         toggleRow(R.string.set_adblock, Prefs.adBlock(), Prefs::adBlock);
         toggleRow(R.string.set_yt_block, Prefs.ytBlock(), Prefs::ytBlock);
         toggleRow(R.string.set_popup, Prefs.popupBlock(), Prefs::popupBlock);
-        toggleRow(R.string.set_trackers, Prefs.shieldTrackers(), on -> { Prefs.shieldTrackers(on); RulesStore.refreshForPrefs(this); });
-        toggleRow(R.string.set_malware, Prefs.shieldMalware(), on -> { Prefs.shieldMalware(on); RulesStore.refreshForPrefs(this); });
-        toggleRow(R.string.set_list_ar, Prefs.listAr(), on -> { Prefs.listAr(on); RulesStore.refreshForPrefs(this); });
-        toggleRow(R.string.set_cookie_notices, Prefs.shieldCookies(), on -> { Prefs.shieldCookies(on); RulesStore.refreshForPrefs(this); });
-        toggleRow(R.string.set_annoyances, Prefs.shieldAnnoy(), on -> { Prefs.shieldAnnoy(on); RulesStore.refreshForPrefs(this); });
+        toggleRow(R.string.set_trackers, Prefs.shieldTrackers(), on -> { Prefs.shieldTrackers(on); RulesStore.refreshForPrefs(act()); });
+        toggleRow(R.string.set_malware, Prefs.shieldMalware(), on -> { Prefs.shieldMalware(on); RulesStore.refreshForPrefs(act()); });
+        toggleRow(R.string.set_list_ar, Prefs.listAr(), on -> { Prefs.listAr(on); RulesStore.refreshForPrefs(act()); });
+        toggleRow(R.string.set_cookie_notices, Prefs.shieldCookies(), on -> { Prefs.shieldCookies(on); RulesStore.refreshForPrefs(act()); });
+        toggleRow(R.string.set_annoyances, Prefs.shieldAnnoy(), on -> { Prefs.shieldAnnoy(on); RulesStore.refreshForPrefs(act()); });
         toggleRow(R.string.set_save_history, Prefs.saveHistory(), Prefs::saveHistory);
         toggleRow(R.string.set_restore_tabs, Prefs.restoreTabs(), Prefs::restoreTabs);
 
         section(getString(R.string.sec_torrents));
-        valueRow(R.string.torrent_add, "", v -> TorrentUi.addDialog(this));
+        valueRow(R.string.torrent_add, "", v -> TorrentUi.addDialog(act()));
         toggleRow(R.string.torrent_wifi_only, Prefs.torrentWifiOnly(), Prefs::torrentWifiOnly);
         toggleRow(R.string.torrent_seed, Prefs.torrentSeed(), Prefs::torrentSeed);
-        TextView warn = new TextView(this);
+        TextView warn = new TextView(act());
         warn.setText(R.string.torrent_note);
         warn.setTextColor(0xFFC8A03C);
         warn.setTextSize(12);
@@ -117,15 +108,15 @@ public class SettingsActivity extends Activity {
         section(getString(R.string.sec_advanced));
         toggleRow(R.string.set_rules_auto, Prefs.rulesAuto(), Prefs::rulesAuto);
         valueRow(R.string.rules_update_now, "", v -> {
-            Toast.makeText(this, R.string.rules_updating, Toast.LENGTH_SHORT).show();
-            RulesStore.updateAsync(this, ok -> runOnUiThread(() -> Toast.makeText(this,
+            Toast.makeText(act(), R.string.rules_updating, Toast.LENGTH_SHORT).show();
+            RulesStore.updateAsync(act(), ok -> runOnUiThread(() -> Toast.makeText(act(),
                     ok ? R.string.rules_updated_ok : R.string.rules_updated_fail, Toast.LENGTH_SHORT).show()));
         });
         int[] upVals = {0, 50, 200, 1024};
         String[] upNames = new String[upVals.length];
         int upCur = 0;
         for (int i = 0; i < upVals.length; i++) {
-            upNames[i] = TorrentManager.uploadLabel(this, upVals[i]);
+            upNames[i] = TorrentManager.uploadLabel(act(), upVals[i]);
             if (Prefs.torrentUploadKbps() == upVals[i]) upCur = i;
         }
         choiceRow(R.string.torrent_upload_limit, upNames[upCur], upNames, i -> {
@@ -142,18 +133,18 @@ public class SettingsActivity extends Activity {
         for (int i = 0; i < hv.length; i++) if (hv[i].equals(Prefs.homeMode())) curHome = i;
         choiceRow(R.string.set_home_page, hm[curHome], hm, i -> { Prefs.homeMode(hv[i]); build(); });
         valueRow(R.string.set_home_address, Prefs.homeUrl().isEmpty() ? "-" : Prefs.homeUrl(), v -> {
-            final EditText et = new EditText(this);
+            final EditText et = new EditText(act());
             et.setText(Prefs.homeUrl());
             et.setSingleLine(true);
             et.setHint("https://");
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(act())
                     .setTitle(R.string.set_home_address)
                     .setView(et)
                     .setPositiveButton(R.string.save, (d, w) -> {
                         String n = Prefs.normalizeHome(et.getText().toString());
                         if (n == null) {
                             Prefs.homeMode("google");
-                            Toast.makeText(this, R.string.home_bad_address, Toast.LENGTH_LONG).show();
+                            Toast.makeText(act(), R.string.home_bad_address, Toast.LENGTH_LONG).show();
                         } else {
                             Prefs.homeUrl(n);
                             Prefs.homeMode("custom");
@@ -173,12 +164,12 @@ public class SettingsActivity extends Activity {
             }
             String n = Prefs.normalizeHome(curUrl);
             if (n == null) {
-                Toast.makeText(this, R.string.home_bad_address, Toast.LENGTH_SHORT).show();
+                Toast.makeText(act(), R.string.home_bad_address, Toast.LENGTH_SHORT).show();
                 return;
             }
             Prefs.homeUrl(n);
             Prefs.homeMode("custom");
-            Toast.makeText(this, R.string.home_saved, Toast.LENGTH_SHORT).show();
+            Toast.makeText(act(), R.string.home_saved, Toast.LENGTH_SHORT).show();
             build();
         });
         toggleRow(R.string.set_new_tab_home, Prefs.newTabHome(), Prefs::newTabHome);
@@ -191,42 +182,34 @@ public class SettingsActivity extends Activity {
         for (int i = 0; i < langVals.length; i++) if (langVals[i].equals(Prefs.language())) curLang = i;
         choiceRow(R.string.set_language, langs[curLang], langs, i -> {
             Prefs.language(langVals[i]);
-            recreate();
+            act().recreate();
         });
         valueRow(R.string.set_updates, "", v -> {
-            Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
-            UpdateChecker.checkNow(this);
+            Toast.makeText(act(), R.string.update_checking, Toast.LENGTH_SHORT).show();
+            UpdateChecker.checkNow(act());
         });
-        valueRow(R.string.about_title, "", v -> startActivity(new android.content.Intent(this, AboutActivity.class)));
-    }
-
-    @Override
-    protected void onActivityResult(int req, int res, android.content.Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req == TorrentUi.REQ_PICK && res == RESULT_OK && data != null && data.getData() != null) {
-            TorrentUi.addUri(this, data.getData());
-        }
+        valueRow(R.string.about_title, "", v -> ((MainActivity) act()).openOverlay(new AboutActivity()));
     }
 
     private void pickSchedule() {
         final String[] opts = {getString(R.string.off), getString(R.string.sched_set_time)};
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(act())
                 .setTitle(R.string.sched_hint)
                 .setItems(opts, (d, which) -> {
                     if (which == 0) {
                         Prefs.schedMinutes(-1);
-                        Scheduler.cancel(this);
-                        DownloadService.action(this, DownloadService.ACTION_RELEASE_SCHEDULED, null);
+                        Scheduler.cancel(act());
+                        DownloadService.action(act(), DownloadService.ACTION_RELEASE_SCHEDULED, null);
                         build();
                     } else {
                         int cur = Prefs.schedMinutes() < 0 ? 120 : Prefs.schedMinutes();
-                        new android.app.TimePickerDialog(this, (tp, h, m) -> {
+                        new android.app.TimePickerDialog(act(), (tp, h, m) -> {
                             Prefs.schedMinutes(h * 60 + m);
-                            Scheduler.cancel(this);
+                            Scheduler.cancel(act());
                             boolean waiting = false;
-                            for (DownloadStore.Item it : DownloadStore.get(this).list())
+                            for (DownloadStore.Item it : DownloadStore.get(act()).list())
                                 if (DownloadStore.ST_SCHEDULED.equals(it.state)) waiting = true;
-                            if (waiting) Scheduler.arm(this, Scheduler.dueFor(System.currentTimeMillis()));
+                            if (waiting) Scheduler.arm(act(), Scheduler.dueFor(System.currentTimeMillis()));
                             build();
                         }, cur / 60, cur % 60, true).show();
                     }
@@ -237,14 +220,14 @@ public class SettingsActivity extends Activity {
     private void showPausedSites() {
         final java.util.List<String> sites = Prefs.pausedSites();
         if (sites.isEmpty()) {
-            Toast.makeText(this, R.string.no_paused_sites, Toast.LENGTH_SHORT).show();
+            Toast.makeText(act(), R.string.no_paused_sites, Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(act())
                 .setTitle(R.string.paused_sites_hint)
                 .setItems(sites.toArray(new String[0]), (d, which) -> {
                     Prefs.resumeSite(sites.get(which));
-                    Toast.makeText(this, R.string.adblock_on_site, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(act(), R.string.adblock_on_site, Toast.LENGTH_SHORT).show();
                     build();
                 })
                 .setNegativeButton(R.string.cancel, null)
@@ -252,9 +235,9 @@ public class SettingsActivity extends Activity {
     }
 
     private void section(String name) {
-        TextView t = new TextView(this);
+        TextView t = new TextView(act());
         t.setText(name);
-        t.setTextColor(0xFF2F7DFF);
+        t.setTextColor(0xFF3F8CFF);
         t.setTextSize(14);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -270,7 +253,7 @@ public class SettingsActivity extends Activity {
     private void choiceRow(int labelRes, String value, String[] options, IntPicked picked) {
         TextView val = valueText(value);
         row(getString(labelRes), val, v ->
-                new AlertDialog.Builder(this)
+                new AlertDialog.Builder(act())
                         .setTitle(labelRes)
                         .setItems(options, (d, which) -> {
                             picked.pick(which);
@@ -288,7 +271,7 @@ public class SettingsActivity extends Activity {
         LinearLayout row = baseRow();
         TextView label = labelText(getString(labelRes));
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch sw = new Switch(this);
+        Switch sw = new Switch(act());
         sw.setChecked(on);
         sw.setOnCheckedChangeListener((b, checked) -> toggled.set(checked));
         row.addView(sw);
@@ -305,7 +288,7 @@ public class SettingsActivity extends Activity {
     }
 
     private LinearLayout baseRow() {
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout row = new LinearLayout(act());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), 0, dp(16), 0);
@@ -317,7 +300,7 @@ public class SettingsActivity extends Activity {
     }
 
     private TextView labelText(String s) {
-        TextView t = new TextView(this);
+        TextView t = new TextView(act());
         t.setText(s);
         t.setTextColor(0xFFF0F2F5);
         t.setTextSize(15);
@@ -325,9 +308,9 @@ public class SettingsActivity extends Activity {
     }
 
     private TextView valueText(String s) {
-        TextView t = new TextView(this);
+        TextView t = new TextView(act());
         t.setText(s);
-        t.setTextColor(0xFF969CA4);
+        t.setTextColor(0xFF98A2B8);
         t.setTextSize(14);
         return t;
     }

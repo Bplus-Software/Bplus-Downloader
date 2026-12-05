@@ -58,6 +58,7 @@ public class BrowserFragment extends Fragment {
     private TextView tabBadge;
     private TextView banner;
     private View downloadBtn;
+    private LinearLayout quickSites;
     private ImageButton starBtn;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -101,7 +102,7 @@ public class BrowserFragment extends Fragment {
                             Toast.makeText(getActivity(), R.string.home_saved, Toast.LENGTH_SHORT).show();
                         }
                     } else {
-                        startActivity(new Intent(getActivity(), SettingsActivity.class));
+                        ((MainActivity) getActivity()).openOverlay(new SettingsActivity());
                     }
                 })
                 .show();
@@ -116,8 +117,8 @@ public class BrowserFragment extends Fragment {
         View v = inf.inflate(R.layout.fragment_browser, c, false);
         webContainer = v.findViewById(R.id.webContainer);
         swipe = v.findViewById(R.id.swipeRefresh);
-        swipe.setColorSchemeColors(0xFF2F7DFF);
-        swipe.setProgressBackgroundColorSchemeColor(0xFF1A1D24);
+        swipe.setColorSchemeColors(0xFF3F8CFF);
+        swipe.setProgressBackgroundColorSchemeColor(0xFF1A2138);
         // refresh only when the active tab's page is scrolled to the very top
         swipe.setOnChildScrollUpCallback((parent, child) -> {
             WebView w = web();
@@ -135,6 +136,8 @@ public class BrowserFragment extends Fragment {
         tabBadge = v.findViewById(R.id.tabBadge);
         banner = v.findViewById(R.id.blockedBanner);
         downloadBtn = v.findViewById(R.id.btnDownloadVideo);
+        quickSites = v.findViewById(R.id.quickSites);
+        buildQuickSites();
         starBtn = v.findViewById(R.id.btnStar);
 
         v.findViewById(R.id.btnBack).setOnClickListener(x -> goBack());
@@ -224,7 +227,18 @@ public class BrowserFragment extends Fragment {
         t.web.getSettings().setUserAgentString(DownloadTask.USER_AGENT);
         t.web.setWebViewClient(new Client(t));
         installBlocker(t.web);
-        t.web.setWebChromeClient(new WebChromeClient());
+        t.web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback cb) {
+                if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).showCustomView(view, cb);
+                else cb.onCustomViewHidden();
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).hideCustomView();
+            }
+        });
         t.web.setDownloadListener((u, ua, cd, mime, len) -> ui.post(() -> {
             if (getActivity() == null || u == null) return;
             String lu = u.toLowerCase(Locale.US);
@@ -363,9 +377,60 @@ public class BrowserFragment extends Fragment {
     public boolean canGoBack() { WebView w = web(); return w != null && w.canGoBack(); }
     public void goBack() { WebView w = web(); if (w != null && w.canGoBack()) w.goBack(); }
 
+    private static final String[][] QUICK = {
+            {"Google", "https://www.google.com"}, {"Wikipedia", "https://www.wikipedia.org"},
+            {"GitHub", "https://github.com"}, {"Archive", "https://archive.org"}};
+
+    private void buildQuickSites() {
+        quickSites.removeAllViews();
+        TextView title = new TextView(getActivity());
+        title.setText(R.string.quick_sites);
+        title.setTextColor(0xFFF0F2F5);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(dp(4), dp(8), dp(4), dp(14));
+        quickSites.addView(title);
+        LinearLayout row = new LinearLayout(getActivity());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (String[] q : QUICK) {
+            LinearLayout cell = new LinearLayout(getActivity());
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            TextView tile = new TextView(getActivity());
+            tile.setText(q[0].substring(0, 1));
+            tile.setTextColor(0xFF3F8CFF);
+            tile.setTextSize(22);
+            tile.setTypeface(Typeface.DEFAULT_BOLD);
+            tile.setGravity(Gravity.CENTER);
+            tile.setBackgroundResource(R.drawable.bg_card_round);
+            cell.addView(tile, new LinearLayout.LayoutParams(dp(64), dp(64)));
+            TextView nm = new TextView(getActivity());
+            nm.setText(q[0]);
+            nm.setTextColor(0xFF98A2B8);
+            nm.setTextSize(12);
+            nm.setPadding(0, dp(6), 0, 0);
+            nm.setGravity(Gravity.CENTER);
+            cell.addView(nm);
+            final String url = q[1];
+            cell.setOnClickListener(x -> { Tab t = tab(); if (t != null) t.web.loadUrl(url); });
+            row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        quickSites.addView(row);
+    }
+
+    /** The quick-sites page shows only while the active tab is blank. */
+    private void updateQuick() {
+        if (quickSites == null) return;
+        Tab t = tab();
+        String u = t == null ? null : t.web.getUrl();
+        boolean blank = t != null && t.pendingUrl == null && (u == null || u.isEmpty() || u.startsWith("about:blank"));
+        quickSites.setVisibility(blank ? View.VISIBLE : View.GONE);
+    }
+
     private void refreshChrome() {
         Tab t = tab();
         if (t == null) return;
+        updateQuick();
         tabBadge.setText(String.valueOf(Math.min(tabs.size(), 99)));
         address.setText(t.web.getUrl() == null ? "" : t.web.getUrl());
         badge.setVisibility(t.blockedCount > 0 ? View.VISIBLE : View.GONE);
@@ -399,7 +464,7 @@ public class BrowserFragment extends Fragment {
 
         LinearLayout root = new LinearLayout(getActivity());
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0F1115);
+        root.setBackgroundColor(0xFF0F1424);
 
         // header: history button, title, new tab button
         LinearLayout header = new LinearLayout(getActivity());
@@ -409,9 +474,9 @@ public class BrowserFragment extends Fragment {
 
         ImageButton historyBtn = new ImageButton(getActivity());
         historyBtn.setImageResource(R.drawable.ic_clock);
-        historyBtn.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        historyBtn.setBackgroundColor(0x00000000);
         historyBtn.setOnClickListener(x ->
-                startActivity(new Intent(getActivity(), HistoryActivity.class)));
+                ((MainActivity) getActivity()).openOverlay(new HistoryActivity()));
         header.addView(historyBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         TextView title = new TextView(getActivity());
@@ -424,7 +489,7 @@ public class BrowserFragment extends Fragment {
 
         ImageButton closeOverlay = new ImageButton(getActivity());
         closeOverlay.setImageResource(R.drawable.ic_close);
-        closeOverlay.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        closeOverlay.setBackgroundColor(0x00000000);
         closeOverlay.setOnClickListener(x -> tabsOverlay.setVisibility(View.GONE));
         header.addView(closeOverlay, new LinearLayout.LayoutParams(dp(40), dp(40)));
         root.addView(header);
@@ -484,7 +549,7 @@ public class BrowserFragment extends Fragment {
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton close = new ImageButton(getActivity());
         close.setImageResource(R.drawable.ic_close);
-        close.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        close.setBackgroundColor(0x00000000);
         close.setOnClickListener(x -> closeTab(index));
         top.addView(close, new LinearLayout.LayoutParams(dp(32), dp(32)));
         card.addView(top);
@@ -505,7 +570,7 @@ public class BrowserFragment extends Fragment {
 
         TextView url = new TextView(getActivity());
         url.setText(safeHost(t.web.getUrl()));
-        url.setTextColor(0xFF969CA4);
+        url.setTextColor(0xFF98A2B8);
         url.setTextSize(11);
         url.setSingleLine(true);
         url.setGravity(Gravity.CENTER);
@@ -523,13 +588,13 @@ public class BrowserFragment extends Fragment {
         card.setBackgroundResource(R.drawable.bg_card_round);
         TextView plus = new TextView(getActivity());
         plus.setText("+");
-        plus.setTextColor(0xFF2F7DFF);
+        plus.setTextColor(0xFF3F8CFF);
         plus.setTextSize(44);
         plus.setGravity(Gravity.CENTER);
         card.addView(plus);
         TextView label = new TextView(getActivity());
         label.setText(R.string.new_tab);
-        label.setTextColor(0xFF2F7DFF);
+        label.setTextColor(0xFF3F8CFF);
         label.setTextSize(14);
         label.setTypeface(Typeface.DEFAULT_BOLD);
         label.setGravity(Gravity.CENTER);
@@ -631,7 +696,7 @@ public class BrowserFragment extends Fragment {
         box.addView(info);
         final TextView rulesBtn = new TextView(getActivity());
         rulesBtn.setText(R.string.rules_update_now);
-        rulesBtn.setTextColor(0xFF2F7DFF);
+        rulesBtn.setTextColor(0xFF3F8CFF);
         rulesBtn.setTextSize(14);
         rulesBtn.setTypeface(Typeface.DEFAULT_BOLD);
         rulesBtn.setPadding(0, pad / 2, 0, pad / 2);
@@ -777,6 +842,7 @@ public class BrowserFragment extends Fragment {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            ui.post(BrowserFragment.this::updateQuick);
             tab.media.clear();
             tab.blockedCount = 0;
             tab.bannerShown = false;
@@ -807,6 +873,7 @@ public class BrowserFragment extends Fragment {
 
         @Override
         public void onPageFinished(WebView view, String url) {
+            ui.post(BrowserFragment.this::updateQuick);
             ui.post(() -> swipe.setRefreshing(false));
             // record history
             if (Prefs.saveHistory() && url != null && url.startsWith("http")
@@ -978,7 +1045,7 @@ public class BrowserFragment extends Fragment {
         root.setPadding(dp(20), dp(20), dp(20), dp(16));
         android.graphics.drawable.GradientDrawable bgd = new android.graphics.drawable.GradientDrawable();
         bgd.setColor(getResources().getColor(R.color.card));
-        bgd.setCornerRadius(dp(20));
+        bgd.setCornerRadius(dp(26));
         bgd.setStroke(dp(1), getResources().getColor(R.color.border));
         root.setBackground(bgd);
 
@@ -999,12 +1066,18 @@ public class BrowserFragment extends Fragment {
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(dp(12), 0, dp(12), 0);
         TextView title = new TextView(act);
-        title.setText(titleRes);
+        boolean multi = options.size() > 1;
+        title.setText(multi ? R.string.pick_quality : titleRes);
         title.setTextColor(getResources().getColor(R.color.text));
-        title.setTextSize(18);
+        title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         TextView subT = new TextView(act);
-        subT.setText(allAudio ? R.string.type_audio : allVideo ? R.string.type_video : R.string.type_file);
+        WebView pw = web();
+        String pageTitle = pw == null ? null : pw.getTitle();
+        if (pageTitle != null && !pageTitle.trim().isEmpty()) subT.setText(pageTitle);
+        else subT.setText(allAudio ? R.string.type_audio : allVideo ? R.string.type_video : R.string.type_file);
+        subT.setSingleLine(true);
+        subT.setEllipsize(android.text.TextUtils.TruncateAt.END);
         subT.setTextColor(getResources().getColor(R.color.sub));
         subT.setTextSize(13);
         titles.addView(title);
@@ -1042,7 +1115,7 @@ public class BrowserFragment extends Fragment {
         cancelB.setGravity(Gravity.CENTER);
         android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
         cbg.setColor(0x00000000);
-        cbg.setCornerRadius(dp(14));
+        cbg.setCornerRadius(dp(28));
         cbg.setStroke(dp(2), getResources().getColor(R.color.sub));
         cancelB.setBackground(cbg);
         TextView okB = new TextView(act);
@@ -1053,12 +1126,12 @@ public class BrowserFragment extends Fragment {
         okB.setGravity(Gravity.CENTER);
         android.graphics.drawable.GradientDrawable obg = new android.graphics.drawable.GradientDrawable();
         obg.setColor(getResources().getColor(R.color.accent));
-        obg.setCornerRadius(dp(14));
+        obg.setCornerRadius(dp(28));
         okB.setBackground(obg);
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, dp(56), 1f);
         cl.setMargins(0, 0, dp(10), 0);
         btns.addView(cancelB, cl);
-        btns.addView(okB, new LinearLayout.LayoutParams(0, dp(52), 1.4f));
+        btns.addView(okB, new LinearLayout.LayoutParams(0, dp(56), 1.4f));
         root.addView(btns);
 
         AlertDialog dialog = new AlertDialog.Builder(act).setView(root).create();
@@ -1093,27 +1166,27 @@ public class BrowserFragment extends Fragment {
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setPadding(dp(14), dp(12), dp(14), dp(12));
                     android.graphics.drawable.GradientDrawable rbg = new android.graphics.drawable.GradientDrawable();
-                    rbg.setColor(getResources().getColor(R.color.card2));
-                    rbg.setCornerRadius(dp(12));
-                    rbg.setStroke(dp(on ? 2 : 1), getResources().getColor(on ? R.color.accent : R.color.border));
+                    rbg.setColor(getResources().getColor(on ? R.color.accent : R.color.card2));
+                    rbg.setCornerRadius(dp(16));
+                    if (!on) rbg.setStroke(dp(1), getResources().getColor(R.color.border));
                     row.setBackground(rbg);
                     View dot = new View(act);
                     android.graphics.drawable.GradientDrawable dbg = new android.graphics.drawable.GradientDrawable();
                     dbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                    dbg.setColor(on ? getResources().getColor(R.color.accent) : 0x00000000);
-                    dbg.setStroke(dp(2), getResources().getColor(on ? R.color.accent : R.color.sub));
+                    dbg.setColor(on ? 0xFFFFFFFF : 0x00000000);
+                    dbg.setStroke(dp(2), on ? 0xFFFFFFFF : getResources().getColor(R.color.sub));
                     dot.setBackground(dbg);
                     row.addView(dot, new LinearLayout.LayoutParams(dp(18), dp(18)));
                     TextView lb = new TextView(act);
                     lb.setText(o.note == null ? o.label : o.label + " \u00b7 " + o.note);
-                    lb.setTextColor(getResources().getColor(R.color.text));
+                    lb.setTextColor(on ? 0xFFFFFFFF : getResources().getColor(R.color.text));
                     lb.setTextSize(15);
                     lb.setTypeface(Typeface.DEFAULT_BOLD);
                     lb.setPadding(dp(12), 0, dp(12), 0);
                     row.addView(lb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     TextView sz2 = new TextView(act);
                     sz2.setText(sz);
-                    sz2.setTextColor(getResources().getColor(R.color.sub));
+                    sz2.setTextColor(on ? 0xFFFFFFFF : getResources().getColor(R.color.sub));
                     sz2.setTextSize(13);
                     row.addView(sz2);
                     row.setOnClickListener(v -> { sel[0] = idx; run(); });

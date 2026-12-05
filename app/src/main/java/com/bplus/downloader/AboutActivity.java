@@ -15,12 +15,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class AboutActivity extends Activity {
+public class AboutActivity extends OverlayPage {
 
     private static final int[] APP_DESC = {R.string.about_d_player, R.string.about_d_share,
             R.string.about_d_tweaks, R.string.about_d_cad, R.string.about_this_app};
 
-    /** Every filter list the blocker uses: name, author, license. GPL and CC BY-SA ask for this credit. */
+    /** Every filter list the blocker uses: name, author, license. GPL and CC BY-SA ask for act() credit. */
     static final String[][] LIST_CREDITS = {
             {"EasyList, EasyPrivacy, EasyList Cookie", "The EasyList authors (easylist.to)", "GPLv3 or CC BY-SA 3.0"},
             {"Liste AR (Arabic sites)", "smed79 and EasyList contributors", "CC BY-SA 3.0"},
@@ -30,27 +30,19 @@ public class AboutActivity extends Activity {
     };
 
     @Override
-    protected void attachBaseContext(Context newBase) {
-        Prefs.init(newBase);
-        super.attachBaseContext(MainActivity.applyLanguage(newBase));
-    }
+    protected View createContent(android.view.LayoutInflater li, android.view.ViewGroup cont) {
 
-    @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        Prefs.init(this);
-
-        LinearLayout outer = new LinearLayout(this);
+        LinearLayout outer = new LinearLayout(act());
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackgroundColor(0xFF0F1115);
+        outer.setBackgroundColor(0xFF0F1424);
 
-        LinearLayout header = new LinearLayout(this);
+        LinearLayout header = new LinearLayout(act());
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(8), dp(8), dp(16), dp(8));
-        ImageButton back = new ImageButton(this);
+        ImageButton back = new ImageButton(act());
         back.setImageResource(R.drawable.ic_back);
-        back.setBackgroundResource(android.R.drawable.screen_background_dark_transparent);
+        back.setBackgroundColor(0x00000000);
         back.setOnClickListener(v -> finish());
         header.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         TextView title = text(getString(R.string.about_title), 0xFFF0F2F5, 20, true);
@@ -58,18 +50,17 @@ public class AboutActivity extends Activity {
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         outer.addView(header, new LinearLayout.LayoutParams(-1, dp(56)));
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
+        ScrollView scroll = new ScrollView(act());
+        LinearLayout root = new LinearLayout(act());
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(12), dp(8), dp(12), dp(28));
         scroll.addView(root);
         outer.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(outer);
 
         // logo + name + version
-        TextView logo = text("B+", 0xFF2F7DFF, 34, true);
+        TextView logo = text("B+", 0xFF3F8CFF, 34, true);
         logo.setGravity(Gravity.CENTER);
-        logo.setBackground(round(0xFF21252E, 24, 0xFF2F7DFF, 2));
+        logo.setBackground(round(0xFF232C47, 24, 0xFF3F8CFF, 2));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(88), dp(88));
         llp.gravity = Gravity.CENTER_HORIZONTAL;
         llp.setMargins(0, dp(8), 0, dp(10));
@@ -77,16 +68,16 @@ public class AboutActivity extends Activity {
         TextView name = text("B+ Downloader", 0xFFF0F2F5, 22, true);
         name.setGravity(Gravity.CENTER);
         root.addView(name);
-        TextView ver = text(getString(R.string.about_version) + " " + versionName(), 0xFF969CA4, 14, false);
+        TextView ver = text(getString(R.string.about_version) + " " + versionName(), 0xFF98A2B8, 14, false);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(4), 0, dp(16));
         root.addView(ver);
 
         // developer card
         LinearLayout dev = card();
-        dev.addView(text(getString(R.string.about_developer), 0xFF969CA4, 13, false));
+        dev.addView(text(getString(R.string.about_developer), 0xFF98A2B8, 13, false));
         dev.addView(text(getString(R.string.about_dev_name), 0xFFF0F2F5, 18, true));
-        TextView mail = text("basem.sadoun@gmail.com", 0xFF969CA4, 14, false);
+        TextView mail = text("basem.sadoun@gmail.com", 0xFF98A2B8, 14, false);
         mail.setPadding(0, dp(4), 0, 0);
         dev.addView(mail);
         root.addView(dev, cardLp());
@@ -100,7 +91,7 @@ public class AboutActivity extends Activity {
 
         // contact
         root.addView(sectionTitle(getString(R.string.about_contact)));
-        LinearLayout btns = new LinearLayout(this);
+        LinearLayout btns = new LinearLayout(act());
         btns.setOrientation(LinearLayout.HORIZONTAL);
         String[] labels = {getString(R.string.btn_mail), getString(R.string.btn_facebook),
                 getString(R.string.btn_youtube), "GitHub"};
@@ -109,7 +100,7 @@ public class AboutActivity extends Activity {
             final String u = urls[i];
             TextView bt = text(labels[i], 0xFFF0F2F5, 14, true);
             bt.setGravity(Gravity.CENTER);
-            bt.setBackground(round(0xFF21252E, 14, 0xFF303540, 2));
+            bt.setBackground(round(0xFF232C47, 14, 0xFF2E3858, 2));
             bt.setOnClickListener(v -> open(u));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1f);
             lp.setMargins(dp(4), 0, dp(4), 0);
@@ -124,14 +115,15 @@ public class AboutActivity extends Activity {
             TextView n = text(c[0], 0xFFF0F2F5, 14, true);
             n.setPadding(0, dp(6), 0, 0);
             lc.addView(n);
-            lc.addView(text(c[1] + " \u00b7 " + c[2], 0xFF969CA4, 12, false));
+            lc.addView(text(c[1] + " \u00b7 " + c[2], 0xFF98A2B8, 12, false));
         }
         root.addView(lc, cardLp());
 
         // filter list credit (lists are downloaded on the device, not bundled)
-        TextView credit = text(getString(R.string.about_lists_credit) + "\n" + getString(R.string.about_torrent_credit), 0xFF969CA4, 12, false);
+        TextView credit = text(getString(R.string.about_lists_credit) + "\n" + getString(R.string.about_torrent_credit), 0xFF98A2B8, 12, false);
         credit.setPadding(dp(8), dp(18), dp(8), 0);
         root.addView(credit);
+        return outer;
     }
 
     private void open(String url) {
@@ -139,20 +131,20 @@ public class AboutActivity extends Activity {
             Intent i = new Intent(url.startsWith("mailto:") ? Intent.ACTION_SENDTO : Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(i);
         } catch (Exception e) {
-            Toast.makeText(this, R.string.about_no_app, Toast.LENGTH_LONG).show();
+            Toast.makeText(act(), R.string.about_no_app, Toast.LENGTH_LONG).show();
         }
     }
 
     private String versionName() {
         try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return act().getPackageManager().getPackageInfo(act().getPackageName(), 0).versionName;
         } catch (Exception e) {
             return "";
         }
     }
 
     private TextView text(String s, int color, int sp, boolean bold) {
-        TextView t = new TextView(this);
+        TextView t = new TextView(act());
         t.setText(s);
         t.setTextColor(color);
         t.setTextSize(sp);
@@ -161,17 +153,17 @@ public class AboutActivity extends Activity {
     }
 
     private TextView sectionTitle(String s) {
-        TextView t = text(s, 0xFF2F7DFF, 15, true);
+        TextView t = text(s, 0xFF3F8CFF, 15, true);
         t.setGravity(Gravity.END);
         t.setPadding(dp(4), dp(18), dp(4), dp(8));
         return t;
     }
 
     private LinearLayout card() {
-        LinearLayout c = new LinearLayout(this);
+        LinearLayout c = new LinearLayout(act());
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
-        c.setBackground(round(0xFF1A1D24, 16, 0, 0));
+        c.setBackground(round(0xFF1A2138, 16, 0, 0));
         return c;
     }
 

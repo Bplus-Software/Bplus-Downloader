@@ -183,4 +183,9 @@
     <string name="set_malware">Block malicious sites</string>
     <string name="set_list_ar">Arabic site filters (Liste AR)</string>
     <string name="about_lists_title">Block lists used</string>
+    <string name="pick_quality">Choose quality</string>
+    <string name="paste_link_hint">Paste a link to download</string>
+    <string name="quick_sites">Quick sites</string>
+    <string name="paste_bad_link">That is not a web link</string>
+    <string name="paste_started">Download started</string>
 </resources>
