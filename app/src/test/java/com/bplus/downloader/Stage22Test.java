@@ -123,7 +123,7 @@ public class Stage22Test {
 
     @Test public void sessionHeadersOnlyWhenPresent() {
         Map<String, String> h = DownloadTask.sessionHeaderMap("https://site.com/watch", "a=1; b=2");
-        assertEquals("https://site.com/watch", h.get("Referer"));
+        assertEquals("https://site.com/", h.get("Referer"));
         assertEquals("a=1; b=2", h.get("Cookie"));
         assertTrue(DownloadTask.sessionHeaderMap(null, null).isEmpty());
         assertTrue(DownloadTask.sessionHeaderMap("about:blank", "").isEmpty());

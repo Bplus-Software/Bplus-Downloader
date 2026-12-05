@@ -35,8 +35,7 @@ public class M3U8 {
     }
 
     public static Playlist fetch(String urlString, String referer) throws Exception {
-        HttpURLConnection c = open(urlString);
-        DownloadTask.applySessionHeaders(c, referer, urlString);
+        HttpURLConnection c = DownloadTask.openScoped(urlString, "GET", referer, null, 20000);
         StringBuilder sb = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
             String line;
@@ -47,13 +46,7 @@ public class M3U8 {
         return parse(sb.toString(), urlString);
     }
 
-    static HttpURLConnection open(String u) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", DownloadTask.USER_AGENT);
-        return c;
-    }
+
 
     public static Playlist parse(String text, String baseUrl) {
         Playlist p = new Playlist();

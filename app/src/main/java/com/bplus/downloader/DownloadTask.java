@@ -11,6 +11,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,8 +132,7 @@ public class DownloadTask {
 
     private Probe probe(String urlString) throws Exception {
         Probe p = new Probe();
-        HttpURLConnection c = open(urlString);
-        c.setRequestMethod("HEAD");
+        HttpURLConnection c = openScoped(urlString, "HEAD", item.referer, null, 30000);
         int code = c.getResponseCode();
         if (code >= 400) { c.disconnect(); throw new Exception("HTTP " + code); }
         p.length = c.getContentLengthLong();
@@ -141,8 +141,7 @@ public class DownloadTask {
         c.disconnect();
         if (p.length < 0) {
             // some servers answer HEAD badly; try a 1-byte range GET
-            c = open(urlString);
-            c.setRequestProperty("Range", "bytes=0-0");
+            c = open(urlString, Collections.singletonMap("Range", "bytes=0-0"));
             code = c.getResponseCode();
             if (code == 206) {
                 String cr = c.getHeaderField("Content-Range");
@@ -232,8 +231,7 @@ public class DownloadTask {
                 checkNetwork();
                 HttpURLConnection c = null;
                 try {
-                    c = open(item.url);
-                    c.setRequestProperty("Range", "bytes=" + (start + offset) + "-" + end);
+                    c = open(item.url, Collections.singletonMap("Range", "bytes=" + (start + offset) + "-" + end));
                     int code = c.getResponseCode();
                     if (code != 206) throw new Exception("HTTP " + code);
                     try (InputStream in = c.getInputStream();
@@ -297,8 +295,7 @@ public class DownloadTask {
             long have = resumeFrom(resumable, partFile.exists() ? partFile.length() : 0, expected);
             HttpURLConnection c = null;
             try {
-                c = open(src);
-                if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+                c = have > 0 ? open(src, Collections.singletonMap("Range", "bytes=" + have + "-")) : open(src);
                 int code = c.getResponseCode();
                 if (have > 0 && code == 416) {
                     // the server no longer agrees with our partial copy: start over
@@ -575,14 +572,43 @@ public class DownloadTask {
     // ------------------------------------------------------------------ misc
 
     /**
-     * Pure: the session headers worth sending with a media request - the Referer of
-     * the page that served the media and that page's cookies. Empty when there are none.
+     * Pure: the session headers worth sending with a media request - the origin of
+     * the page that served the media as Referer and that page's cookies. Empty when
+     * there are none. The Referer is the page's origin only, never the full URL.
      */
     static Map<String, String> sessionHeaderMap(String referer, String cookie) {
         Map<String, String> h = new LinkedHashMap<>();
-        if (referer != null && referer.startsWith("http")) h.put("Referer", referer);
+        String origin = referer != null && referer.startsWith("http") ? originOf(referer) : null;
+        if (origin != null) h.put("Referer", origin + "/");
         if (cookie != null && !cookie.isEmpty()) h.put("Cookie", cookie);
         return h;
+    }
+
+    /** Pure: scheme://host[:port] of an http(s) URL, null when it has none. */
+    static String originOf(String url) {
+        try {
+            java.net.URI u = new java.net.URI(url);
+            if (u.getScheme() == null || u.getHost() == null) return null;
+            String o = u.getScheme().toLowerCase() + "://" + u.getHost().toLowerCase();
+            return u.getPort() >= 0 ? o + ":" + u.getPort() : o;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Pure: lowercase host of a URL, null when it has none. */
+    static String hostOf(String url) {
+        try {
+            String h = new java.net.URI(url).getHost();
+            return h == null ? null : h.toLowerCase();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Pure: a response code that carries a Location worth following. */
+    static boolean isRedirect(int code) {
+        return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
     }
 
     /**
@@ -601,13 +627,51 @@ public class DownloadTask {
         }
     }
 
+    private static final int MAX_REDIRECTS = 5;
+
     private HttpURLConnection open(String u) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", USER_AGENT);
-        applySessionHeaders(c, item.referer, u);
-        return c;
+        return openScoped(u, "GET", item.referer, null, 30000);
+    }
+
+    private HttpURLConnection open(String u, Map<String, String> extra) throws Exception {
+        return openScoped(u, "GET", item.referer, extra, 30000);
+    }
+
+    /**
+     * Opens a media request and follows redirects by hand (at most MAX_REDIRECTS).
+     * Default redirect following would re-send the page's Referer and Cookie to any
+     * host the redirect points at. Here every hop is re-scoped instead: the page's
+     * origin Referer goes only to the first host asked, and the Cookie is always
+     * the one for the URL actually being asked, so a redirect can never carry one
+     * site's session headers to another host. The returned connection is already
+     * connected and holds the final response code; request properties must be
+     * passed in, not set on it afterwards.
+     */
+    static HttpURLConnection openScoped(String u, String method, String referer, Map<String, String> extra, int readTimeoutMs) throws Exception {
+        String current = u;
+        String lastHost = hostOf(u);
+        boolean refererDropped = false;
+        for (int hop = 0; ; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(current).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(readTimeoutMs);
+            c.setRequestMethod(method);
+            c.setRequestProperty("User-Agent", USER_AGENT);
+            if (extra != null)
+                for (Map.Entry<String, String> e : extra.entrySet())
+                    c.setRequestProperty(e.getKey(), e.getValue());
+            applySessionHeaders(c, refererDropped ? null : referer, current);
+            int code = c.getResponseCode();
+            if (!isRedirect(code)) return c;
+            String loc = c.getHeaderField("Location");
+            c.disconnect();
+            if (loc == null || hop >= MAX_REDIRECTS) throw new Exception("HTTP " + code);
+            current = new URL(new URL(current), loc).toString();
+            String host = hostOf(current);
+            if (host == null || !host.equals(lastHost)) refererDropped = true;
+            lastHost = host;
+        }
     }
 
     /** Saves the item unless the user deleted it while this task was still running. */

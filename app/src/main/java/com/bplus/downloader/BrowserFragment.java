@@ -1203,13 +1203,8 @@ public class BrowserFragment extends Fragment {
                             }
                         }
                     } else if (o.size <= 0) {
-                        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
-                                new java.net.URL(o.url).openConnection();
-                        c.setRequestMethod("HEAD");
-                        c.setConnectTimeout(8000);
-                        c.setReadTimeout(8000);
-                        c.setRequestProperty("User-Agent", DownloadTask.USER_AGENT);
-                        DownloadTask.applySessionHeaders(c, pageUrl, o.url);
+                        java.net.HttpURLConnection c =
+                                DownloadTask.openScoped(o.url, "HEAD", pageUrl, null, 8000);
                         long len = c.getContentLengthLong();
                         c.disconnect();
                         if (len > 0) o.size = len;

@@ -52,12 +52,7 @@ public class Dash {
     }
 
     static HttpURLConnection open(String u, String referer) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", DownloadTask.USER_AGENT);
-        DownloadTask.applySessionHeaders(c, referer, u);
-        return c;
+        return DownloadTask.openScoped(u, "GET", referer, null, 20000);
     }
 
     // ---------------------------------------------------------------- parsing
