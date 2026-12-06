@@ -341,7 +341,13 @@ public class DownloadsFragment extends Fragment implements DownloadService.Liste
                     if ("protected".equals(it.error)) sb.append(getString(R.string.state_protected));
                     else if ("torrents_unsupported".equals(it.error)) sb.append(getString(R.string.torrent_unsupported));
                     else if (it.error != null && it.error.startsWith("torrent")) sb.append(getString(R.string.torrent_failed));
-                    else sb.append(getString(R.string.state_error));
+                    else {
+                        sb.append(getString(R.string.state_error));
+                        String why = Util.httpCode(it.error);
+                        if (why == null && Util.isNetworkError(it.error)) why = getString(R.string.err_network);
+                        if (why == null && it.error != null && it.error.contains("mediastore")) why = getString(R.string.err_storage);
+                        if (why != null) sb.append(" · ").append(why);
+                    }
                     break;
                 default:
                     sb.append(getString(R.string.state_running));

@@ -53,6 +53,7 @@ public class DownloadTask {
 
     public String id() { return item.id; }
     public void pause() { paused = true; }
+    public boolean isPaused() { return paused; }
 
     public void run() {
         try {
@@ -83,6 +84,7 @@ public class DownloadTask {
 
     private static class PausedException extends Exception {}
     private static class ProtectedException extends Exception {}
+    private static class RangeIgnoredException extends Exception {}
 
     private void checkPaused() throws PausedException {
         if (paused) throw new PausedException();
@@ -134,15 +136,18 @@ public class DownloadTask {
         Probe p = new Probe();
         HttpURLConnection c = openScoped(urlString, "HEAD", item.referer, null, 30000);
         int code = c.getResponseCode();
-        if (code >= 400) { c.disconnect(); throw new Exception("HTTP " + code); }
-        p.length = c.getContentLengthLong();
-        p.ranges = "bytes".equalsIgnoreCase(c.getHeaderField("Accept-Ranges"));
-        p.disposition = c.getHeaderField("Content-Disposition");
+        if (code < 400) {
+            p.length = c.getContentLengthLong();
+            p.ranges = "bytes".equalsIgnoreCase(c.getHeaderField("Accept-Ranges"));
+            p.disposition = c.getHeaderField("Content-Disposition");
+        }
+        // a server that refuses HEAD (405, 403...) gets the 1-byte range GET below instead
         c.disconnect();
         if (p.length < 0) {
             // some servers answer HEAD badly; try a 1-byte range GET
             c = open(urlString, Collections.singletonMap("Range", "bytes=0-0"));
             code = c.getResponseCode();
+            if (code >= 400) { c.disconnect(); throw new Exception("HTTP " + code); }
             if (code == 206) {
                 String cr = c.getHeaderField("Content-Range");
                 if (cr != null && cr.contains("/")) {
@@ -176,8 +181,20 @@ public class DownloadTask {
 
         if (multi) {
             int parts = (int) Math.min(Prefs.parts(), Math.max(1, probe.length / (256 * 1024)));
-            downloadParts(dir, probe.length, parts);
-            mergeParts(dir, parts, probe.length);
+            try {
+                downloadParts(dir, probe.length, parts);
+                mergeParts(dir, parts, probe.length);
+            } catch (RangeIgnoredException e) {
+                // the server said it supports ranges but sends the whole file: use one stream
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                passBase = 0;
+                item.downloaded = 0;
+                item.resumable = false;
+                save();
+                downloadSingle(dir);
+            }
         } else {
             downloadSingle(dir);
         }
@@ -233,6 +250,7 @@ public class DownloadTask {
                 try {
                     c = open(item.url, Collections.singletonMap("Range", "bytes=" + (start + offset) + "-" + end));
                     int code = c.getResponseCode();
+                    if (code == 200) throw new RangeIgnoredException();
                     if (code != 206) throw new Exception("HTTP " + code);
                     try (InputStream in = c.getInputStream();
                          RandomAccessFile out = new RandomAccessFile(partFile, "rw")) {
@@ -251,6 +269,8 @@ public class DownloadTask {
                     }
                 } catch (PausedException e) {
                     writeOffset(offFile, offset);
+                    throw e;
+                } catch (RangeIgnoredException e) {
                     throw e;
                 } catch (Exception e) {
                     writeOffset(offFile, offset);

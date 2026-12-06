@@ -188,4 +188,7 @@
     <string name="quick_sites">Quick sites</string>
     <string name="paste_bad_link">That is not a web link</string>
     <string name="paste_started">Download started</string>
+    <string name="err_network">Network problem</string>
+    <string name="err_storage">Could not save the file</string>
+    <string name="tab_crashed">Page crashed. The tab was closed.</string>
 </resources>

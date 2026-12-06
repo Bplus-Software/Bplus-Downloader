@@ -98,6 +98,7 @@ public class UpdateChecker {
             c.disconnect();
         }
         JSONArray arr = new JSONArray(sb.toString());
+        Release best = null;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject rel = arr.getJSONObject(i);
             if (rel.optBoolean("draft")) continue;
@@ -122,9 +123,11 @@ public class UpdateChecker {
             out.apkName = apkName;
             out.apkUrl = apkUrl;
             out.sumsUrl = sumsUrl;
-            return out;
+            // the highest version wins, not the most recently created release
+            if (best == null || compareVersions(out.tag.replaceFirst("^[vV]", ""),
+                    best.tag.replaceFirst("^[vV]", "")) > 0) best = out;
         }
-        return null;
+        return best;
     }
 
     private static boolean isNewer(Context ctx, String tag) {
@@ -218,7 +221,8 @@ public class UpdateChecker {
             } catch (Exception e) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
-                ui().post(() -> Toast.makeText(ctx, R.string.update_error, Toast.LENGTH_SHORT).show());
+                final String why = e instanceof SecurityException ? " (" + e.getMessage() + ")" : "";
+                ui().post(() -> Toast.makeText(ctx, ctx.getString(R.string.update_error) + why, Toast.LENGTH_LONG).show());
             }
         }, "update-dl").start();
     }

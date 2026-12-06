@@ -188,4 +188,7 @@
     <string name="quick_sites">مواقع سريعة</string>
     <string name="paste_bad_link">هذا ليس رابط ويب</string>
     <string name="paste_started">بدأ التنزيل</string>
+    <string name="err_network">مشكلة في الشبكة</string>
+    <string name="err_storage">تعذّر حفظ الملف</string>
+    <string name="tab_crashed">تعطلت الصفحة وأُغلق التبويب.</string>
 </resources>

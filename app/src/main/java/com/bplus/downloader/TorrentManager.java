@@ -366,6 +366,10 @@ public class TorrentManager {
         }
         for (DownloadStore.Item it : store.list()) {
             if (!DownloadStore.KIND_TORRENT.equals(it.kind)) continue;
+            // the list is a second old: re-read so a delete or pause made meanwhile is not undone
+            DownloadStore.Item fresh = store.get(it.id);
+            if (fresh == null) continue;
+            it = fresh;
             if (!metered && DownloadStore.ST_WAITING_WIFI.equals(it.state)) {
                 start(ctx, it);
                 changed = true;
@@ -438,6 +442,7 @@ public class TorrentManager {
 
     private static void finish(Context ctx, String id) {
         DownloadStore store = DownloadStore.get(ctx);
+        final java.util.List<String> copied = new java.util.ArrayList<>();
         try {
             DownloadStore.Item it = store.get(id);
             if (it == null) return;
@@ -464,6 +469,7 @@ public class TorrentManager {
                     int r;
                     while ((r = in.read(buf)) > 0) out.stream.write(buf, 0, r);
                     Util.finishPublicDownload(ctx, out);
+                    copied.add(Util.lastSaved.get());
                     if (firstLoc == null) firstLoc = Util.lastSaved.get();
                 } catch (Exception e) {
                     Util.abortPublicDownload(ctx, out);
@@ -490,6 +496,8 @@ public class TorrentManager {
             DownloadService.notifyChanged(ctx);
         } catch (Throwable t) {
             lastError = String.valueOf(t.getMessage());
+            // a retry copies everything again: remove what this attempt already saved
+            for (String loc : copied) Util.deleteLocation(ctx, loc);
             DownloadStore.Item it = store.get(id);
             if (it != null) {
                 it.state = DownloadStore.ST_ERROR;

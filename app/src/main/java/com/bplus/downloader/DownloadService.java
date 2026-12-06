@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +46,7 @@ public class DownloadService extends Service {
 
     private final Map<String, DownloadTask> running = new LinkedHashMap<>();
     private ExecutorService pool;
+    private int poolSize;
     private DownloadStore store;
 
     public static void enqueue(Context ctx, DownloadStore.Item item) {
@@ -76,7 +78,8 @@ public class DownloadService extends Service {
         super.onCreate();
         Prefs.init(this);
         store = DownloadStore.get(this);
-        pool = Executors.newFixedThreadPool(Math.max(1, Prefs.concurrent()));
+        poolSize = Math.max(1, Prefs.concurrent());
+        pool = Executors.newFixedThreadPool(poolSize);
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= 26 && nm != null) {
             nm.createNotificationChannel(new NotificationChannel(
@@ -159,6 +162,7 @@ public class DownloadService extends Service {
                 DownloadStore.Item gone = id != null ? store.get(id) : null;
                 if (gone != null && DownloadStore.KIND_TORRENT.equals(gone.kind)) TorrentManager.remove(this, gone);
                 store.delete(id);
+                if (id != null) deleteTree(new File(getCacheDir(), "dl/" + id));
                 notifyChanged(this);
                 break;
             }
@@ -190,6 +194,14 @@ public class DownloadService extends Service {
         return START_STICKY;
     }
 
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
     private void pauseOne(String id) {
         DownloadTask t = running.get(id);
         if (t != null) t.pause();
@@ -219,7 +231,21 @@ public class DownloadService extends Service {
             pool.execute(() -> TorrentManager.start(this, item));
             return;
         }
-        if (running.containsKey(it.id)) return;
+        DownloadTask old = running.get(it.id);
+        if (old != null) {
+            // a task the user paused may still be winding down: replace it instead of
+            // ignoring the Resume (the old one stops writing its row once cancelled)
+            if (!old.isPaused()) return;
+            old.cancel();
+            running.remove(it.id);
+        }
+        int want = Math.max(1, Prefs.concurrent());
+        if (want != poolSize) {
+            ExecutorService oldPool = pool;
+            pool = Executors.newFixedThreadPool(want);
+            poolSize = want;
+            oldPool.shutdown(); // queued and running work still finishes
+        }
         DownloadTask task = new DownloadTask(this, it);
         running.put(it.id, task);
         pool.execute(() -> {
@@ -227,7 +253,7 @@ public class DownloadService extends Service {
                 task.run();
             } finally {
                 synchronized (DownloadService.this) {
-                    running.remove(it.id);
+                    running.remove(it.id, task); // never drop a newer task for the same id
                 }
                 notifyChanged(this);
                 updateNotification();

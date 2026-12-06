@@ -813,6 +813,23 @@ public class BrowserFragment extends Fragment {
             return null;
         }
 
+        @android.annotation.TargetApi(26)
+        @Override
+        public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            // the page's renderer died: without this the whole app is killed
+            final String url = view.getUrl();
+            ui.post(() -> {
+                int i = tabs.indexOf(tab);
+                if (i < 0) return;
+                boolean only = tabs.size() == 1;
+                closeTab(i);
+                if (only && url != null && tab() != null) tab().web.loadUrl(url);
+                if (getActivity() != null)
+                    Toast.makeText(getActivity(), R.string.tab_crashed, Toast.LENGTH_LONG).show();
+            });
+            return true;
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
             String url = req.getUrl().toString();

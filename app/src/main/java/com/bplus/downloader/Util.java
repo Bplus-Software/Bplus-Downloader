@@ -47,7 +47,18 @@ public class Util {
     public static String guessFilename(String urlString, String contentDisposition) {
         String name = null;
         if (contentDisposition != null) {
-            int i = contentDisposition.indexOf("filename=");
+            int star = contentDisposition.indexOf("filename*=");
+            if (star >= 0) {
+                String v = contentDisposition.substring(star + 10).trim();
+                int semi0 = v.indexOf(';');
+                if (semi0 > 0) v = v.substring(0, semi0);
+                int q2 = v.indexOf("''");
+                if (q2 >= 0) {
+                    try { name = java.net.URLDecoder.decode(v.substring(q2 + 2).replace("+", "%2B"), "UTF-8"); }
+                    catch (Exception ignored) { name = null; }
+                }
+            }
+            int i = name != null ? -1 : contentDisposition.indexOf("filename=");
             if (i >= 0) {
                 name = contentDisposition.substring(i + 9).trim();
                 if (name.startsWith("\"") && name.endsWith("\"") && name.length() > 1)
@@ -68,9 +79,24 @@ public class Util {
             }
         }
         if (name == null || name.isEmpty()) name = "video.mp4";
-        name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+        name = name.replaceAll("[\\\\/:*?\"<>|]", "_").replaceAll("^\\.+", "");
+        if (name.isEmpty()) name = "video.mp4";
         if (name.length() > 80) name = name.substring(name.length() - 80);
         return name;
+    }
+
+    /** Pure: "HTTP 403" from a stored error text, or null. */
+    public static String httpCode(String err) {
+        if (err == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("HTTP (\\d{3})").matcher(err);
+        return m.find() ? "HTTP " + m.group(1) : null;
+    }
+
+    /** Pure: true when the stored error text points at the network. */
+    public static boolean isNetworkError(String err) {
+        return err != null && (err.contains("UnknownHost") || err.contains("SocketTimeout")
+                || err.contains("ConnectException") || err.contains("SSLException")
+                || err.contains("SocketException") || err.contains("EOFException"));
     }
 
     public static String ensureExt(String name, String ext) {
@@ -177,7 +203,9 @@ public class Util {
 
     /** Where the saved file is: a content uri string or a path; null when it cannot be found. */
     public static String locate(Context ctx, DownloadStore.Item it) {
-        if (it.file != null && exists(ctx, it.file)) return it.file;
+        // a stored location is the only truth: if that file is gone, do not guess by name
+        // (a later download with the same name would be found, and "delete" would remove it)
+        if (it.file != null) return exists(ctx, it.file) ? it.file : null;
         // downloads made before the location was stored: look up by name in our folders
         if (Build.VERSION.SDK_INT >= 29) {
             try (android.database.Cursor c = ctx.getContentResolver().query(
@@ -233,6 +261,17 @@ public class Util {
             return 0;
         } catch (Exception e) {
             return 2;
+        }
+    }
+
+    /** Deletes a file by the content uri or path that finishPublicDownload recorded. */
+    public static void deleteLocation(Context ctx, String loc) {
+        if (loc == null) return;
+        try {
+            if (loc.startsWith("content:")) ctx.getContentResolver().delete(Uri.parse(loc), null, null);
+            else //noinspection ResultOfMethodCallIgnored
+                new File(loc).delete();
+        } catch (Exception ignored) {
         }
     }
 

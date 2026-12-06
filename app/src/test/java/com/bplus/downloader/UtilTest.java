@@ -39,4 +39,23 @@ public class UtilTest {
         assertEquals("a.ts", Util.ensureExt("a.ts", ".ts"));
         assertEquals("a.TSx.ts", Util.ensureExt("a.TSx", ".ts"));
     }
+
+    @Test
+    public void httpCodeAndNetworkErrors() {
+        assertEquals("HTTP 403", Util.httpCode("Exception: HTTP 403"));
+        assertNull(Util.httpCode("IOException: boom"));
+        assertNull(Util.httpCode(null));
+        assertTrue(Util.isNetworkError("UnknownHostException: x"));
+        assertFalse(Util.isNetworkError("Exception: HTTP 404"));
+    }
+
+    @Test
+    public void filenameStarFormAndLeadingDots() {
+        assertEquals("r\u00e9sum\u00e9.pdf",
+                Util.guessFilename("https://x.example/a", "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"));
+        assertEquals("_passwd",
+                Util.guessFilename("https://x.example/a", "attachment; filename=\"../passwd\""));
+        assertEquals("video.mp4",
+                Util.guessFilename("https://x.example/a", "attachment; filename=\"..\""));
+    }
 }

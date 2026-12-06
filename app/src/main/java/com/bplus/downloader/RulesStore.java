@@ -199,6 +199,7 @@ public class RulesStore {
         updateAsync(ctx, null);
     }
 
+    private static volatile int lastFailed = 0;
     public interface Done { void done(boolean ok); }
 
     public static synchronized void updateAsync(Context ctx, Done cb) {
@@ -207,16 +208,21 @@ public class RulesStore {
         final Context app = ctx.getApplicationContext();
         new Thread(() -> {
             boolean ok = false;
+            boolean any = false;
             try {
                 Prefs.rulesTried(System.currentTimeMillis());
-                ok = updateNow(app);
+                lastFailed = 0;
+                any = updateNow(app);
+                ok = any && lastFailed == 0;
+                // a partly failed update is retried in about 3 hours, not tomorrow
+                if (!ok) Prefs.rulesTried(System.currentTimeMillis() - DAY + 3L * 3600_000L);
             } catch (Throwable t) {
                 lastError = String.valueOf(t.getMessage());
             } finally {
                 updating = false;
             }
-            if (ok) {
-                Prefs.rulesUpdated(System.currentTimeMillis());
+            if (any) {
+                if (ok) Prefs.rulesUpdated(System.currentTimeMillis());
                 load(app);
                 AdBlocker.reload(app);
             }
@@ -226,35 +232,36 @@ public class RulesStore {
 
     private static boolean updateNow(Context ctx) throws Exception {
         boolean any = false;
+        int failed = 0;
         lastError = "";
         byte[] el = fetch(EASYLIST);
         if (looksLikeList(el)) { replace(ctx, "easylist.txt", el); any = true; }
-        else lastError = "easylist rejected";
+        else { lastError = "easylist rejected"; failed++; }
         byte[] ep = fetch(EASYPRIVACY);
-        if (looksLikeList(ep)) { replace(ctx, "easyprivacy.txt", ep); any = true; }
+        if (looksLikeList(ep)) { replace(ctx, "easyprivacy.txt", ep); any = true; } else failed++;
         if (Prefs.shieldCookies()) {
             byte[] ck = fetch(COOKIES);
-            if (looksLikeList(ck)) { replace(ctx, "cookies.txt", ck); any = true; }
+            if (looksLikeList(ck)) { replace(ctx, "cookies.txt", ck); any = true; } else failed++;
         }
         if (Prefs.shieldAnnoy()) {
             byte[] an = fetch(ANNOY);
-            if (looksLikeList(an)) { replace(ctx, "annoyances.txt", an); any = true; }
+            if (looksLikeList(an)) { replace(ctx, "annoyances.txt", an); any = true; } else failed++;
         }
         byte[] uf = fetch(UBO_FILTERS);
-        if (looksLikeList(uf, 100_000)) { replace(ctx, "ubo-filters.txt", uf); any = true; }
+        if (looksLikeList(uf, 100_000)) { replace(ctx, "ubo-filters.txt", uf); any = true; } else failed++;
         byte[] ub = fetch(UBO_UNBREAK);
-        if (looksLikeList(ub, 20_000)) { replace(ctx, "ubo-unbreak.txt", ub); any = true; }
+        if (looksLikeList(ub, 20_000)) { replace(ctx, "ubo-unbreak.txt", ub); any = true; } else failed++;
         byte[] up = fetch(UBO_PRIVACY);
-        if (looksLikeList(up, 20_000)) { replace(ctx, "ubo-privacy.txt", up); any = true; }
+        if (looksLikeList(up, 20_000)) { replace(ctx, "ubo-privacy.txt", up); any = true; } else failed++;
         if (Prefs.listAr()) {
             byte[] ar = fetch(ARABIC);
-            if (looksLikeList(ar, 20_000)) { replace(ctx, "liste_ar.txt", ar); any = true; }
+            if (looksLikeList(ar, 20_000)) { replace(ctx, "liste_ar.txt", ar); any = true; } else failed++;
         }
         byte[] hs = fetch(HOSTS);
-        if (looksLikeHosts(hs, 500_000)) { replace(ctx, "hosts.txt", hs); any = true; }
+        if (looksLikeHosts(hs, 500_000)) { replace(ctx, "hosts.txt", hs); any = true; } else failed++;
         if (Prefs.shieldMalware()) {
             byte[] mh = fetch(MALWARE_HOSTS);
-            if (looksLikeHosts(mh, 5_000)) { replace(ctx, "malware-hosts.txt", mh); any = true; }
+            if (looksLikeHosts(mh, 5_000)) { replace(ctx, "malware-hosts.txt", mh); any = true; } else failed++;
         }
         try {
             byte[] mine = fetch(BPLUS_RULES);
@@ -269,6 +276,7 @@ public class RulesStore {
         } catch (Exception ignored) {
             // our rules file is optional
         }
+        lastFailed = failed;
         return any;
     }
 
